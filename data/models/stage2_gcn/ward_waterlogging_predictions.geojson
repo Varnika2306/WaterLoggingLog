@@ -1,0 +1,3173 @@
+{
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.5997134895359,
+                    13.116187793959924
+                ]
+            },
+            "properties": {
+                "ward_id": 1,
+                "ward_name": "Kempegowda Ward",
+                "zone": "Yelahanka",
+                "test_waterlogging_alerts": 150
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.58042242428863,
+                    13.12170894443699
+                ]
+            },
+            "properties": {
+                "ward_id": 2,
+                "ward_name": "Chowdeswari Ward",
+                "zone": "Yelahanka",
+                "test_waterlogging_alerts": 59
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56003737164043,
+                    13.102804791552142
+                ]
+            },
+            "properties": {
+                "ward_id": 3,
+                "ward_name": "Atturu",
+                "zone": "Yelahanka",
+                "test_waterlogging_alerts": 66
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.58392552025575,
+                    13.090986595116783
+                ]
+            },
+            "properties": {
+                "ward_id": 4,
+                "ward_name": "Yelahanka Satellite Town",
+                "zone": "Yelahanka",
+                "test_waterlogging_alerts": 106
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.62331398604114,
+                    13.096249616171947
+                ]
+            },
+            "properties": {
+                "ward_id": 5,
+                "ward_name": "Jakkuru",
+                "zone": "Yelahanka",
+                "test_waterlogging_alerts": 255
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.62241082369212,
+                    13.056524759028129
+                ]
+            },
+            "properties": {
+                "ward_id": 6,
+                "ward_name": "Thanisandra",
+                "zone": "Yelahanka",
+                "test_waterlogging_alerts": 223
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.59737109618166,
+                    13.061070068245328
+                ]
+            },
+            "properties": {
+                "ward_id": 7,
+                "ward_name": "Byatarayanapura",
+                "zone": "Yelahanka",
+                "test_waterlogging_alerts": 161
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.579087808004,
+                    13.053845560849352
+                ]
+            },
+            "properties": {
+                "ward_id": 8,
+                "ward_name": "Kodigehalli",
+                "zone": "Yelahanka",
+                "test_waterlogging_alerts": 39
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56945424306278,
+                    13.077092084170353
+                ]
+            },
+            "properties": {
+                "ward_id": 9,
+                "ward_name": "Vidyaranyapura",
+                "zone": "Yelahanka",
+                "test_waterlogging_alerts": 83
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55869256892889,
+                    13.056594931782447
+                ]
+            },
+            "properties": {
+                "ward_id": 10,
+                "ward_name": "Dodda Bommasandra",
+                "zone": "Yelahanka",
+                "test_waterlogging_alerts": 25
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.5418694188602,
+                    13.072079601089628
+                ]
+            },
+            "properties": {
+                "ward_id": 11,
+                "ward_name": "Kuvempu Nagar",
+                "zone": "Yelahanka",
+                "test_waterlogging_alerts": 39
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.51940946408655,
+                    13.06799651460236
+                ]
+            },
+            "properties": {
+                "ward_id": 12,
+                "ward_name": "Shettihalli",
+                "zone": "Dasarahalli",
+                "test_waterlogging_alerts": 16
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.51512581287092,
+                    13.054436385887788
+                ]
+            },
+            "properties": {
+                "ward_id": 13,
+                "ward_name": "Mallasandra",
+                "zone": "Dasarahalli",
+                "test_waterlogging_alerts": 4
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.50028012795266,
+                    13.058892300744114
+                ]
+            },
+            "properties": {
+                "ward_id": 14,
+                "ward_name": "Bagalakunte",
+                "zone": "Dasarahalli",
+                "test_waterlogging_alerts": 20
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.51473584192289,
+                    13.045358042791952
+                ]
+            },
+            "properties": {
+                "ward_id": 15,
+                "ward_name": "T Dasarahalli",
+                "zone": "Dasarahalli",
+                "test_waterlogging_alerts": 11
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.53933884874048,
+                    13.046443628805228
+                ]
+            },
+            "properties": {
+                "ward_id": 16,
+                "ward_name": "Jalahalli",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 9
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55242375517366,
+                    13.03662830641086
+                ]
+            },
+            "properties": {
+                "ward_id": 17,
+                "ward_name": "J P Park",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 5
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57057184186296,
+                    13.038304928216172
+                ]
+            },
+            "properties": {
+                "ward_id": 18,
+                "ward_name": "Radhakrishna Temple Ward",
+                "zone": "East",
+                "test_waterlogging_alerts": 10
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57779972187105,
+                    13.03930120712617
+                ]
+            },
+            "properties": {
+                "ward_id": 19,
+                "ward_name": "Sanjaya Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 5
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.58636045310594,
+                    13.032554932347702
+                ]
+            },
+            "properties": {
+                "ward_id": 20,
+                "ward_name": "Ganga Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 26
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.59301875344563,
+                    13.034054494239072
+                ]
+            },
+            "properties": {
+                "ward_id": 21,
+                "ward_name": "Hebbala",
+                "zone": "East",
+                "test_waterlogging_alerts": 4
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60374063673521,
+                    13.035174383468586
+                ]
+            },
+            "properties": {
+                "ward_id": 22,
+                "ward_name": "Vishwanath Nagenahalli",
+                "zone": "East",
+                "test_waterlogging_alerts": 13
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.61669578976316,
+                    13.03150894639486
+                ]
+            },
+            "properties": {
+                "ward_id": 23,
+                "ward_name": "Nagavara",
+                "zone": "East",
+                "test_waterlogging_alerts": 62
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.63012727100893,
+                    13.032020053701135
+                ]
+            },
+            "properties": {
+                "ward_id": 24,
+                "ward_name": "HBR Layout",
+                "zone": "East",
+                "test_waterlogging_alerts": 88
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.65327153248151,
+                    13.044559880696465
+                ]
+            },
+            "properties": {
+                "ward_id": 25,
+                "ward_name": "Horamavu",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 269
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.67653891416742,
+                    13.03361278005335
+                ]
+            },
+            "properties": {
+                "ward_id": 26,
+                "ward_name": "Ramamurthy Nagar",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 208
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.64892749438978,
+                    13.01469886728449
+                ]
+            },
+            "properties": {
+                "ward_id": 27,
+                "ward_name": "Banasavadi",
+                "zone": "East",
+                "test_waterlogging_alerts": 62
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.63599272412817,
+                    13.008373656479456
+                ]
+            },
+            "properties": {
+                "ward_id": 28,
+                "ward_name": "Kammanahalli",
+                "zone": "East",
+                "test_waterlogging_alerts": 16
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.63401073666722,
+                    13.019416688609253
+                ]
+            },
+            "properties": {
+                "ward_id": 29,
+                "ward_name": "Kacharkanahalli",
+                "zone": "East",
+                "test_waterlogging_alerts": 62
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.61986408139919,
+                    13.015543533376723
+                ]
+            },
+            "properties": {
+                "ward_id": 30,
+                "ward_name": "Kadugondanahalli",
+                "zone": "East",
+                "test_waterlogging_alerts": 8
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.61501735891142,
+                    13.016273043655032
+                ]
+            },
+            "properties": {
+                "ward_id": 31,
+                "ward_name": "Kushal Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60856889440167,
+                    13.026350483764723
+                ]
+            },
+            "properties": {
+                "ward_id": 32,
+                "ward_name": "Kaval Bairasandra",
+                "zone": "East",
+                "test_waterlogging_alerts": 14
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.59730523404093,
+                    13.026742778321513
+                ]
+            },
+            "properties": {
+                "ward_id": 33,
+                "ward_name": "Manorayanapalya",
+                "zone": "East",
+                "test_waterlogging_alerts": 7
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.5888154064162,
+                    13.01777494098529
+                ]
+            },
+            "properties": {
+                "ward_id": 34,
+                "ward_name": "Gangenahalli",
+                "zone": "East",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57702309875305,
+                    13.015348845265107
+                ]
+            },
+            "properties": {
+                "ward_id": 35,
+                "ward_name": "Aramane Nagara",
+                "zone": "West",
+                "test_waterlogging_alerts": 7
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56103377863214,
+                    13.032589160865744
+                ]
+            },
+            "properties": {
+                "ward_id": 36,
+                "ward_name": "Mattikere",
+                "zone": "West",
+                "test_waterlogging_alerts": 4
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55385666437111,
+                    13.026028992963978
+                ]
+            },
+            "properties": {
+                "ward_id": 37,
+                "ward_name": "Yeshwanthpura",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.53170557696957,
+                    13.031904802287457
+                ]
+            },
+            "properties": {
+                "ward_id": 38,
+                "ward_name": "HMT Ward",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 9
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.50630692877859,
+                    13.03805036887604
+                ]
+            },
+            "properties": {
+                "ward_id": 39,
+                "ward_name": "Chokkasandra",
+                "zone": "Dasarahalli",
+                "test_waterlogging_alerts": 17
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.48454258514822,
+                    13.018075061936749
+                ]
+            },
+            "properties": {
+                "ward_id": 40,
+                "ward_name": "Dodda Bidarakallu",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 82
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.50861136373925,
+                    13.02090181116446
+                ]
+            },
+            "properties": {
+                "ward_id": 41,
+                "ward_name": "Peenya Industrial Area",
+                "zone": "Dasarahalli",
+                "test_waterlogging_alerts": 22
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.53247185425973,
+                    13.020602853275747
+                ]
+            },
+            "properties": {
+                "ward_id": 42,
+                "ward_name": "Lakshmi Devi Nagar",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.5341415507163,
+                    13.013449836495807
+                ]
+            },
+            "properties": {
+                "ward_id": 43,
+                "ward_name": "Nandini Layout",
+                "zone": "West",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54624221744554,
+                    13.017480364241116
+                ]
+            },
+            "properties": {
+                "ward_id": 44,
+                "ward_name": "Marappana Palya",
+                "zone": "West",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56167332140193,
+                    13.01407340853214
+                ]
+            },
+            "properties": {
+                "ward_id": 45,
+                "ward_name": "Malleswaram",
+                "zone": "West",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.595975585697,
+                    13.01717145759698
+                ]
+            },
+            "properties": {
+                "ward_id": 46,
+                "ward_name": "Jayachamarajendra Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60275246286497,
+                    13.015453119480098
+                ]
+            },
+            "properties": {
+                "ward_id": 47,
+                "ward_name": "Devara Jeevanahalli",
+                "zone": "East",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.61097850870559,
+                    13.014160071853793
+                ]
+            },
+            "properties": {
+                "ward_id": 48,
+                "ward_name": "Muneshwara Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.62697199782332,
+                    13.00994590852246
+                ]
+            },
+            "properties": {
+                "ward_id": 49,
+                "ward_name": "Lingarajapura",
+                "zone": "East",
+                "test_waterlogging_alerts": 13
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.65170427820556,
+                    12.999501700950129
+                ]
+            },
+            "properties": {
+                "ward_id": 50,
+                "ward_name": "Benniganahalli",
+                "zone": "East",
+                "test_waterlogging_alerts": 29
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.66956528276894,
+                    13.006063282120742
+                ]
+            },
+            "properties": {
+                "ward_id": 51,
+                "ward_name": "Vijnanapura",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 104
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.69844400515554,
+                    13.01779844619264
+                ]
+            },
+            "properties": {
+                "ward_id": 52,
+                "ward_name": "K R Puram",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 144
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.71545627296858,
+                    13.016847027427362
+                ]
+            },
+            "properties": {
+                "ward_id": 53,
+                "ward_name": "Basavanapura",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 112
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.7055020656472,
+                    13.02237279150478
+                ]
+            },
+            "properties": {
+                "ward_id": 54,
+                "ward_name": "Hudi",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 223
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.68912183504477,
+                    13.0017973714744
+                ]
+            },
+            "properties": {
+                "ward_id": 55,
+                "ward_name": "Devasandra",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 80
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.67258272471788,
+                    12.994474397993402
+                ]
+            },
+            "properties": {
+                "ward_id": 56,
+                "ward_name": "A Narayanapura",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 25
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.66520311739863,
+                    12.983949714137053
+                ]
+            },
+            "properties": {
+                "ward_id": 57,
+                "ward_name": "C V Raman Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 9
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.65679099715558,
+                    12.976503671107173
+                ]
+            },
+            "properties": {
+                "ward_id": 58,
+                "ward_name": "New Tippasandara",
+                "zone": "East",
+                "test_waterlogging_alerts": 16
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.63008069708347,
+                    12.999921031950436
+                ]
+            },
+            "properties": {
+                "ward_id": 59,
+                "ward_name": "Maruthi Seva Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 5
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.6168659967128,
+                    13.005577055764936
+                ]
+            },
+            "properties": {
+                "ward_id": 60,
+                "ward_name": "Sagayarapuram",
+                "zone": "East",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60705796403035,
+                    13.00532755182824
+                ]
+            },
+            "properties": {
+                "ward_id": 61,
+                "ward_name": "S K Garden",
+                "zone": "East",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.59907663786568,
+                    13.00597596666626
+                ]
+            },
+            "properties": {
+                "ward_id": 62,
+                "ward_name": "Ramaswamy Palya",
+                "zone": "East",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.59993103779966,
+                    12.995106733782915
+                ]
+            },
+            "properties": {
+                "ward_id": 63,
+                "ward_name": "Jayamahal",
+                "zone": "East",
+                "test_waterlogging_alerts": 5
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57906021405132,
+                    13.001372180641882
+                ]
+            },
+            "properties": {
+                "ward_id": 64,
+                "ward_name": "Rajamahal Guttahalli",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56849126262722,
+                    13.002385453928085
+                ]
+            },
+            "properties": {
+                "ward_id": 65,
+                "ward_name": "Kadu Malleshwar Ward",
+                "zone": "West",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55710906356661,
+                    13.00704008693966
+                ]
+            },
+            "properties": {
+                "ward_id": 66,
+                "ward_name": "Subramanya Nagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54813046751835,
+                    13.004126136451204
+                ]
+            },
+            "properties": {
+                "ward_id": 67,
+                "ward_name": "Nagapura",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54004255743001,
+                    13.007349622855688
+                ]
+            },
+            "properties": {
+                "ward_id": 68,
+                "ward_name": "Mahalakshimpuram",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.52390000826531,
+                    13.007687332923313
+                ]
+            },
+            "properties": {
+                "ward_id": 69,
+                "ward_name": "Laggere",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 5
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.51224925505969,
+                    13.006199518723012
+                ]
+            },
+            "properties": {
+                "ward_id": 70,
+                "ward_name": "Rajagopal Nagar",
+                "zone": "Dasarahalli",
+                "test_waterlogging_alerts": 6
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.50097531340855,
+                    13.001005453070716
+                ]
+            },
+            "properties": {
+                "ward_id": 71,
+                "ward_name": "Hegganahalli",
+                "zone": "Dasarahalli",
+                "test_waterlogging_alerts": 60
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.48715854177415,
+                    12.982806937832926
+                ]
+            },
+            "properties": {
+                "ward_id": 72,
+                "ward_name": "Herohalli",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 121
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.51409015867314,
+                    12.982455897269112
+                ]
+            },
+            "properties": {
+                "ward_id": 73,
+                "ward_name": "Kottegepalya",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 10
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.53158370736786,
+                    12.995048100748466
+                ]
+            },
+            "properties": {
+                "ward_id": 74,
+                "ward_name": "Shakthi Ganapathi Nagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.53440785302963,
+                    12.999984179489704
+                ]
+            },
+            "properties": {
+                "ward_id": 75,
+                "ward_name": "Shankar Matt",
+                "zone": "West",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56051376067299,
+                    12.997436132040592
+                ]
+            },
+            "properties": {
+                "ward_id": 76,
+                "ward_name": "Gayithri Nagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57413815496389,
+                    12.996555476273636
+                ]
+            },
+            "properties": {
+                "ward_id": 77,
+                "ward_name": "Dattatreya Temple",
+                "zone": "West",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.6118558226609,
+                    12.995343505712814
+                ]
+            },
+            "properties": {
+                "ward_id": 78,
+                "ward_name": "Pulikeshinagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 8
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.63103961535273,
+                    12.989170054778947
+                ]
+            },
+            "properties": {
+                "ward_id": 79,
+                "ward_name": "Sarvagna Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 10
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.63878322211903,
+                    12.97845611971969
+                ]
+            },
+            "properties": {
+                "ward_id": 80,
+                "ward_name": "Hoysala Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 8
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.68176990482371,
+                    12.97849275717759
+                ]
+            },
+            "properties": {
+                "ward_id": 81,
+                "ward_name": "Vijnana Nagar",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 59
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.71728364779538,
+                    12.985900842942446
+                ]
+            },
+            "properties": {
+                "ward_id": 82,
+                "ward_name": "Garudachar Playa",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 158
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.75790888466645,
+                    12.990687873732494
+                ]
+            },
+            "properties": {
+                "ward_id": 83,
+                "ward_name": "Kadugodi",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 139
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.7483648114083,
+                    12.966070609085286
+                ]
+            },
+            "properties": {
+                "ward_id": 84,
+                "ward_name": "Hagadur",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 181
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.70782418659087,
+                    12.968182730349705
+                ]
+            },
+            "properties": {
+                "ward_id": 85,
+                "ward_name": "Dodda Nekkundi",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 151
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.69149518878643,
+                    12.950743164241294
+                ]
+            },
+            "properties": {
+                "ward_id": 86,
+                "ward_name": "Marathahalli",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 47
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.67150173062443,
+                    12.9565366616644
+                ]
+            },
+            "properties": {
+                "ward_id": 87,
+                "ward_name": "HAL Airport",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 64
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.65003294523962,
+                    12.964651612827245
+                ]
+            },
+            "properties": {
+                "ward_id": 88,
+                "ward_name": "Jeevanbhima Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 15
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.63259392289615,
+                    12.973724536330373
+                ]
+            },
+            "properties": {
+                "ward_id": 89,
+                "ward_name": "Jogupalya",
+                "zone": "East",
+                "test_waterlogging_alerts": 5
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.61982218388705,
+                    12.97970421410331
+                ]
+            },
+            "properties": {
+                "ward_id": 90,
+                "ward_name": "Halsoor",
+                "zone": "East",
+                "test_waterlogging_alerts": 15
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.61104042178086,
+                    12.987014374561236
+                ]
+            },
+            "properties": {
+                "ward_id": 91,
+                "ward_name": "Bharathi Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60587285975875,
+                    12.988701682965589
+                ]
+            },
+            "properties": {
+                "ward_id": 92,
+                "ward_name": "Shivaji Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.58580472692704,
+                    12.989131153141788
+                ]
+            },
+            "properties": {
+                "ward_id": 93,
+                "ward_name": "Vasanth Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57566504606888,
+                    12.98156464551063
+                ]
+            },
+            "properties": {
+                "ward_id": 94,
+                "ward_name": "Gandhinagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.568627421607,
+                    12.982666566569913
+                ]
+            },
+            "properties": {
+                "ward_id": 95,
+                "ward_name": "Subhash Nagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56381670544295,
+                    12.982783828220487
+                ]
+            },
+            "properties": {
+                "ward_id": 96,
+                "ward_name": "Okalipuram",
+                "zone": "West",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.5641946791561,
+                    12.991097004115115
+                ]
+            },
+            "properties": {
+                "ward_id": 97,
+                "ward_name": "Dayananda Nagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55822115511428,
+                    12.993094167515713
+                ]
+            },
+            "properties": {
+                "ward_id": 98,
+                "ward_name": "Prakash Nagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55019260655243,
+                    12.994598749380309
+                ]
+            },
+            "properties": {
+                "ward_id": 99,
+                "ward_name": "Rajaji Nagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54213001306226,
+                    12.99080841216901
+                ]
+            },
+            "properties": {
+                "ward_id": 100,
+                "ward_name": "Basaveshwara Nagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.53387066954181,
+                    12.986797657119627
+                ]
+            },
+            "properties": {
+                "ward_id": 101,
+                "ward_name": "Kamakshipalya",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.52587897866468,
+                    12.9897723133424
+                ]
+            },
+            "properties": {
+                "ward_id": 102,
+                "ward_name": "Vrisabhavathi Nagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.52489789781525,
+                    12.9797422117004
+                ]
+            },
+            "properties": {
+                "ward_id": 103,
+                "ward_name": "Kaveripura",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.53668243815045,
+                    12.977116551756168
+                ]
+            },
+            "properties": {
+                "ward_id": 104,
+                "ward_name": "Govindaraja Nagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54153554565957,
+                    12.98049721722995
+                ]
+            },
+            "properties": {
+                "ward_id": 105,
+                "ward_name": "Agrahara Dasarahalli",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54847534790025,
+                    12.97965420488802
+                ]
+            },
+            "properties": {
+                "ward_id": 106,
+                "ward_name": "Dr. Raj Kumar Ward",
+                "zone": "West",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54951999576917,
+                    12.988503688708985
+                ]
+            },
+            "properties": {
+                "ward_id": 107,
+                "ward_name": "Shivanagara",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55589097564375,
+                    12.98376735208626
+                ]
+            },
+            "properties": {
+                "ward_id": 108,
+                "ward_name": "Sriramamandir",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57709797702991,
+                    12.970687673802887
+                ]
+            },
+            "properties": {
+                "ward_id": 109,
+                "ward_name": "Chickpete",
+                "zone": "West",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.59537191838947,
+                    12.976794662297149
+                ]
+            },
+            "properties": {
+                "ward_id": 110,
+                "ward_name": "Sampangiram Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 19
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60646439691511,
+                    12.969866552781747
+                ]
+            },
+            "properties": {
+                "ward_id": 111,
+                "ward_name": "Shantala Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 6
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.63804051353789,
+                    12.963361482377964
+                ]
+            },
+            "properties": {
+                "ward_id": 112,
+                "ward_name": "Domlur",
+                "zone": "East",
+                "test_waterlogging_alerts": 28
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.65220472845093,
+                    12.955779805706367
+                ]
+            },
+            "properties": {
+                "ward_id": 113,
+                "ward_name": "Konena Agrahara",
+                "zone": "East",
+                "test_waterlogging_alerts": 28
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.63904815486991,
+                    12.94426243268874
+                ]
+            },
+            "properties": {
+                "ward_id": 114,
+                "ward_name": "Agaram",
+                "zone": "East",
+                "test_waterlogging_alerts": 48
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.6189412070404,
+                    12.954209204006936
+                ]
+            },
+            "properties": {
+                "ward_id": 115,
+                "ward_name": "Vannarpet",
+                "zone": "East",
+                "test_waterlogging_alerts": 9
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.61464433525208,
+                    12.951159997711985
+                ]
+            },
+            "properties": {
+                "ward_id": 116,
+                "ward_name": "Nilasandra",
+                "zone": "East",
+                "test_waterlogging_alerts": 10
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60370513851782,
+                    12.957323553951884
+                ]
+            },
+            "properties": {
+                "ward_id": 117,
+                "ward_name": "Shanthi Nagar",
+                "zone": "East",
+                "test_waterlogging_alerts": 21
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.5861926162988,
+                    12.959334919303071
+                ]
+            },
+            "properties": {
+                "ward_id": 118,
+                "ward_name": "Sudham Nagara",
+                "zone": "South",
+                "test_waterlogging_alerts": 5
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.58051057599475,
+                    12.963133184794726
+                ]
+            },
+            "properties": {
+                "ward_id": 119,
+                "ward_name": "Dharmaraya Swamy Temple",
+                "zone": "South",
+                "test_waterlogging_alerts": 4
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56628718690382,
+                    12.970358893687902
+                ]
+            },
+            "properties": {
+                "ward_id": 120,
+                "ward_name": "Cottonpete",
+                "zone": "West",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55909702188261,
+                    12.971798434349768
+                ]
+            },
+            "properties": {
+                "ward_id": 121,
+                "ward_name": "Binnipete",
+                "zone": "West",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55547942300913,
+                    12.972312689530112
+                ]
+            },
+            "properties": {
+                "ward_id": 122,
+                "ward_name": "Kempapura Agrahara",
+                "zone": "South",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54704404466122,
+                    12.972092577314216
+                ]
+            },
+            "properties": {
+                "ward_id": 123,
+                "ward_name": "Vijayanagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54381203105557,
+                    12.967669131189806
+                ]
+            },
+            "properties": {
+                "ward_id": 124,
+                "ward_name": "Hosahalli",
+                "zone": "South",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.53284381544236,
+                    12.971889221382996
+                ]
+            },
+            "properties": {
+                "ward_id": 125,
+                "ward_name": "Marenahalli",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.52846445744485,
+                    12.966710522227752
+                ]
+            },
+            "properties": {
+                "ward_id": 126,
+                "ward_name": "Maruthi Mandir ward",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.52164055791705,
+                    12.969239163521078
+                ]
+            },
+            "properties": {
+                "ward_id": 127,
+                "ward_name": "Mudalapalya",
+                "zone": "West",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.51936611066438,
+                    12.955842862415707
+                ]
+            },
+            "properties": {
+                "ward_id": 128,
+                "ward_name": "Nagarabhavi",
+                "zone": "West",
+                "test_waterlogging_alerts": 6
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.50178809729564,
+                    12.959304703049778
+                ]
+            },
+            "properties": {
+                "ward_id": 129,
+                "ward_name": "Jnana Bharathi ward",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 142
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.48461866724215,
+                    12.946715531664164
+                ]
+            },
+            "properties": {
+                "ward_id": 130,
+                "ward_name": "Ullalu",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 165
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.51996076669532,
+                    12.945140883913512
+                ]
+            },
+            "properties": {
+                "ward_id": 131,
+                "ward_name": "Nayandahalli",
+                "zone": "West",
+                "test_waterlogging_alerts": 14
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.5293092060498,
+                    12.958111687515135
+                ]
+            },
+            "properties": {
+                "ward_id": 132,
+                "ward_name": "Attiguppe",
+                "zone": "South",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.5376147022505,
+                    12.959949005093453
+                ]
+            },
+            "properties": {
+                "ward_id": 133,
+                "ward_name": "Hampi Nagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54322130483847,
+                    12.95797604231466
+                ]
+            },
+            "properties": {
+                "ward_id": 134,
+                "ward_name": "Bapuji Nagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54881211897816,
+                    12.963702647784343
+                ]
+            },
+            "properties": {
+                "ward_id": 135,
+                "ward_name": "Padarayanapura",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55194134529701,
+                    12.960544775785888
+                ]
+            },
+            "properties": {
+                "ward_id": 136,
+                "ward_name": "Jagajivanaramnagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55637796812876,
+                    12.964988280766889
+                ]
+            },
+            "properties": {
+                "ward_id": 137,
+                "ward_name": "Rayapuram",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56444798420992,
+                    12.964579218822749
+                ]
+            },
+            "properties": {
+                "ward_id": 138,
+                "ward_name": "Chalavadipalya",
+                "zone": "West",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57180057080114,
+                    12.963968179751364
+                ]
+            },
+            "properties": {
+                "ward_id": 139,
+                "ward_name": "K R Market",
+                "zone": "West",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56377585176128,
+                    12.958184082253302
+                ]
+            },
+            "properties": {
+                "ward_id": 140,
+                "ward_name": "Chamrajapet",
+                "zone": "West",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55402731786015,
+                    12.95471708115924
+                ]
+            },
+            "properties": {
+                "ward_id": 141,
+                "ward_name": "Azad Nagar",
+                "zone": "West",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56787446295867,
+                    12.948691424753742
+                ]
+            },
+            "properties": {
+                "ward_id": 142,
+                "ward_name": "Sunkenahalli",
+                "zone": "South",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57988320551948,
+                    12.9504863770863
+                ]
+            },
+            "properties": {
+                "ward_id": 143,
+                "ward_name": "Vishveshwara Puram",
+                "zone": "South",
+                "test_waterlogging_alerts": 4
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.59301643113946,
+                    12.943844630677932
+                ]
+            },
+            "properties": {
+                "ward_id": 144,
+                "ward_name": "Siddapura",
+                "zone": "South",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.59487423275937,
+                    12.9505956923897
+                ]
+            },
+            "properties": {
+                "ward_id": 145,
+                "ward_name": "Hombegowda Nagara",
+                "zone": "South",
+                "test_waterlogging_alerts": 4
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60480434245981,
+                    12.941108838640286
+                ]
+            },
+            "properties": {
+                "ward_id": 146,
+                "ward_name": "Lakkasandra",
+                "zone": "South",
+                "test_waterlogging_alerts": 10
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.61307907627669,
+                    12.943238967621395
+                ]
+            },
+            "properties": {
+                "ward_id": 147,
+                "ward_name": "Adugodi",
+                "zone": "South",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.62703382511805,
+                    12.942315726521745
+                ]
+            },
+            "properties": {
+                "ward_id": 148,
+                "ward_name": "Ejipura",
+                "zone": "South",
+                "test_waterlogging_alerts": 13
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.73361368538734,
+                    12.93537363659574
+                ]
+            },
+            "properties": {
+                "ward_id": 149,
+                "ward_name": "Varthuru",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 148
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.68020887357306,
+                    12.922873748584149
+                ]
+            },
+            "properties": {
+                "ward_id": 150,
+                "ward_name": "Bellanduru",
+                "zone": "Mahadevapura",
+                "test_waterlogging_alerts": 157
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.62464951247854,
+                    12.931340407804534
+                ]
+            },
+            "properties": {
+                "ward_id": 151,
+                "ward_name": "Koramangala",
+                "zone": "South",
+                "test_waterlogging_alerts": 14
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60821480365182,
+                    12.929971328096189
+                ]
+            },
+            "properties": {
+                "ward_id": 152,
+                "ward_name": "Suddagunte Palya",
+                "zone": "South",
+                "test_waterlogging_alerts": 5
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.58941994500697,
+                    12.9376336530878
+                ]
+            },
+            "properties": {
+                "ward_id": 153,
+                "ward_name": "Jayanagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 6
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56873331462639,
+                    12.937375351466873
+                ]
+            },
+            "properties": {
+                "ward_id": 154,
+                "ward_name": "Basavanagudi",
+                "zone": "South",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55988386895227,
+                    12.947121369612182
+                ]
+            },
+            "properties": {
+                "ward_id": 155,
+                "ward_name": "Hanumanth Nagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55349426614157,
+                    12.945327469388207
+                ]
+            },
+            "properties": {
+                "ward_id": 156,
+                "ward_name": "Srinagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54465604657727,
+                    12.950159231636404
+                ]
+            },
+            "properties": {
+                "ward_id": 157,
+                "ward_name": "Gali Anjenaya Temple ward",
+                "zone": "South",
+                "test_waterlogging_alerts": 0
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.53623267947548,
+                    12.944540355458768
+                ]
+            },
+            "properties": {
+                "ward_id": 158,
+                "ward_name": "Deepanjali Nagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 8
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.47752734164001,
+                    12.915068541277604
+                ]
+            },
+            "properties": {
+                "ward_id": 159,
+                "ward_name": "Kengeri",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 125
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.52214143886034,
+                    12.918756735604251
+                ]
+            },
+            "properties": {
+                "ward_id": 160,
+                "ward_name": "Rajarajeshwari Nagar",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 71
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.53950592702938,
+                    12.927796880715167
+                ]
+            },
+            "properties": {
+                "ward_id": 161,
+                "ward_name": "Hosakerehalli",
+                "zone": "South",
+                "test_waterlogging_alerts": 12
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.54557547535231,
+                    12.937623956637072
+                ]
+            },
+            "properties": {
+                "ward_id": 162,
+                "ward_name": "Girinagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55222330390406,
+                    12.931641435487542
+                ]
+            },
+            "properties": {
+                "ward_id": 163,
+                "ward_name": "Katriguppe",
+                "zone": "South",
+                "test_waterlogging_alerts": 1
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.5594762528851,
+                    12.93420051654739
+                ]
+            },
+            "properties": {
+                "ward_id": 164,
+                "ward_name": "Vidyapeeta ward",
+                "zone": "South",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56404592001317,
+                    12.924803149091256
+                ]
+            },
+            "properties": {
+                "ward_id": 165,
+                "ward_name": "Ganesh Mandir ward",
+                "zone": "South",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57401687050918,
+                    12.9243524674129
+                ]
+            },
+            "properties": {
+                "ward_id": 166,
+                "ward_name": "Karisandra",
+                "zone": "South",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57608046107458,
+                    12.934251800550369
+                ]
+            },
+            "properties": {
+                "ward_id": 167,
+                "ward_name": "Yediyur",
+                "zone": "South",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.58754545813777,
+                    12.92454505563966
+                ]
+            },
+            "properties": {
+                "ward_id": 168,
+                "ward_name": "Pattabhiram Nagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 3
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.58894053620836,
+                    12.931597914313944
+                ]
+            },
+            "properties": {
+                "ward_id": 169,
+                "ward_name": "Byrasandra",
+                "zone": "South",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.59863974885099,
+                    12.921106195893136
+                ]
+            },
+            "properties": {
+                "ward_id": 170,
+                "ward_name": "Jayanagar East",
+                "zone": "South",
+                "test_waterlogging_alerts": 9
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60461520780194,
+                    12.922866433946052
+                ]
+            },
+            "properties": {
+                "ward_id": 171,
+                "ward_name": "Gurappanapalya",
+                "zone": "South",
+                "test_waterlogging_alerts": 4
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.61441847036676,
+                    12.92001822644154
+                ]
+            },
+            "properties": {
+                "ward_id": 172,
+                "ward_name": "Madivala",
+                "zone": "South",
+                "test_waterlogging_alerts": 10
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.63098874052378,
+                    12.92059104644017
+                ]
+            },
+            "properties": {
+                "ward_id": 173,
+                "ward_name": "Jakkasandra",
+                "zone": "South",
+                "test_waterlogging_alerts": 9
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.646425742454,
+                    12.91371791978868
+                ]
+            },
+            "properties": {
+                "ward_id": 174,
+                "ward_name": "HSR Layout",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 82
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.62121160056556,
+                    12.90074098337897
+                ]
+            },
+            "properties": {
+                "ward_id": 175,
+                "ward_name": "Bommanahalli",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 80
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60934531599212,
+                    12.911837718988874
+                ]
+            },
+            "properties": {
+                "ward_id": 176,
+                "ward_name": "BTM Layout",
+                "zone": "South",
+                "test_waterlogging_alerts": 22
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.59450681009298,
+                    12.910881736297195
+                ]
+            },
+            "properties": {
+                "ward_id": 177,
+                "ward_name": "J P Nagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 14
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.58294972677285,
+                    12.907940255693374
+                ]
+            },
+            "properties": {
+                "ward_id": 178,
+                "ward_name": "Sarakki",
+                "zone": "South",
+                "test_waterlogging_alerts": 5
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57977476238007,
+                    12.917088150963684
+                ]
+            },
+            "properties": {
+                "ward_id": 179,
+                "ward_name": "Shakambari Nagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56983242460443,
+                    12.913351446186462
+                ]
+            },
+            "properties": {
+                "ward_id": 180,
+                "ward_name": "Banashankari Temple ward",
+                "zone": "South",
+                "test_waterlogging_alerts": 2
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56185763001535,
+                    12.906990170412447
+                ]
+            },
+            "properties": {
+                "ward_id": 181,
+                "ward_name": "Kumaraswamy Layout",
+                "zone": "South",
+                "test_waterlogging_alerts": 4
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55605707812896,
+                    12.913501294337635
+                ]
+            },
+            "properties": {
+                "ward_id": 182,
+                "ward_name": "Padmanabha Nagar",
+                "zone": "South",
+                "test_waterlogging_alerts": 6
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.548407427605,
+                    12.9216847904243
+                ]
+            },
+            "properties": {
+                "ward_id": 183,
+                "ward_name": "Chikkalsandra",
+                "zone": "South",
+                "test_waterlogging_alerts": 9
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.53708089688085,
+                    12.900264172129488
+                ]
+            },
+            "properties": {
+                "ward_id": 184,
+                "ward_name": "Uttarahalli",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 59
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56701391191044,
+                    12.900228591702389
+                ]
+            },
+            "properties": {
+                "ward_id": 185,
+                "ward_name": "Yelchenahalli",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 5
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57748794100435,
+                    12.900420941934724
+                ]
+            },
+            "properties": {
+                "ward_id": 186,
+                "ward_name": "Jaraganahalli",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 10
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.59060306637467,
+                    12.89731773102237
+                ]
+            },
+            "properties": {
+                "ward_id": 187,
+                "ward_name": "Puttenahalli",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 25
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.61015896331264,
+                    12.8991565431066
+                ]
+            },
+            "properties": {
+                "ward_id": 188,
+                "ward_name": "Bilekhalli",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 27
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.62751715103632,
+                    12.896768881215284
+                ]
+            },
+            "properties": {
+                "ward_id": 189,
+                "ward_name": "Hongasandra",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 94
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.64182314412926,
+                    12.896166694883238
+                ]
+            },
+            "properties": {
+                "ward_id": 190,
+                "ward_name": "Mangammanapalya",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 141
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.65765546662719,
+                    12.881166058593362
+                ]
+            },
+            "properties": {
+                "ward_id": 191,
+                "ward_name": "Singasandra",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 132
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.62206980165259,
+                    12.865000214600576
+                ]
+            },
+            "properties": {
+                "ward_id": 192,
+                "ward_name": "Begur",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 187
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.60288386432342,
+                    12.879219782866745
+                ]
+            },
+            "properties": {
+                "ward_id": 193,
+                "ward_name": "Arakere",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 88
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.58213259173218,
+                    12.860590700281634
+                ]
+            },
+            "properties": {
+                "ward_id": 194,
+                "ward_name": "Gottigere",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 90
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.57990164437369,
+                    12.885774749695868
+                ]
+            },
+            "properties": {
+                "ward_id": 195,
+                "ward_name": "Konankunte",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 77
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.56328581043883,
+                    12.859587420371591
+                ]
+            },
+            "properties": {
+                "ward_id": 196,
+                "ward_name": "Anjanapura",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 86
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.55684631942778,
+                    12.891421460472865
+                ]
+            },
+            "properties": {
+                "ward_id": 197,
+                "ward_name": "Vasanthpura",
+                "zone": "Bommanahalli",
+                "test_waterlogging_alerts": 60
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    77.50501491348886,
+                    12.891902856336785
+                ]
+            },
+            "properties": {
+                "ward_id": 198,
+                "ward_name": "Hemmigepura",
+                "zone": "Rajarajeshwari Nagar",
+                "test_waterlogging_alerts": 166
+            }
+        }
+    ]
+}

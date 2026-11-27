@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Synopsis: Waterlogging Early-Warning for Bengaluru Flood Hotspots</title>
+<style>
+  @page { size: A4; margin: 0; }
+  :root {
+    --ink: #14181f; --muted: #556070; --rule: #dde2ea; --soft: #f3f6fa;
+    --navy: #0f2a4d; --blue: #1f66c1; --blue-soft: #e6effa; --orange: #eb6834;
+    --good: #1e8a4c; --warn: #b7791f; --plan: #6b7686;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  body { font: 9.6pt/1.45 "Segoe UI", Calibri, Arial, sans-serif; color: var(--ink);
+         -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { width: 210mm; height: 297mm; padding: 17mm 17mm 15mm; position: relative; overflow: hidden;
+          page-break-after: always; break-after: page; }
+  .page:last-child { page-break-after: auto; break-after: auto; }
+  .run { position: absolute; top: 8mm; left: 17mm; right: 17mm; display: flex; justify-content: space-between;
+         font-size: 7.6pt; color: var(--muted); letter-spacing: .04em; text-transform: uppercase;
+         border-bottom: 0.6pt solid var(--rule); padding-bottom: 2mm; }
+  .foot { position: absolute; bottom: 7mm; left: 17mm; right: 17mm; display: flex; justify-content: space-between;
+          font-size: 7.6pt; color: var(--muted); }
+  h1 { font-size: 17pt; line-height: 1.15; margin: 0 0 3.2mm; color: var(--navy); font-weight: 700;
+       display: flex; align-items: center; gap: 3mm; }
+  h1 .n { flex: none; width: 8.5mm; height: 8.5mm; border-radius: 2mm; background: var(--blue); color: #fff;
+          font-size: 11pt; display: grid; place-items: center; }
+  h2 { font-size: 10.6pt; margin: 3.6mm 0 1.4mm; color: var(--navy); font-weight: 700; }
+  p { margin: 0 0 2.2mm; text-align: justify; hyphens: auto; }
+  ul, ol { margin: 0 0 2.2mm; padding-left: 4.6mm; }
+  li { margin-bottom: 0.9mm; }
+  b, strong { font-weight: 600; }
+  .lead { font-size: 10.4pt; color: #26303d; }
+  figure { margin: 2.6mm 0 2.4mm; }
+  figure img, figure svg { display: block; width: 100%; height: auto; }
+  figcaption { font-size: 8pt; color: var(--muted); margin-top: 1.2mm; line-height: 1.35; }
+  figcaption b { color: var(--ink); }
+  table { width: 100%; border-collapse: collapse; font-size: 8.5pt; line-height: 1.34; margin: 1.6mm 0 2.6mm; }
+  th { text-align: left; font-weight: 600; color: var(--navy); background: var(--blue-soft);
+       padding: 1.5mm 2mm; border-bottom: 0.8pt solid #b9cde8; }
+  td { padding: 1.4mm 2mm; border-bottom: 0.5pt solid var(--rule); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.hl td { background: #f0f6fd; font-weight: 600; }
+  .box { background: var(--soft); border-left: 2.4pt solid var(--blue); border-radius: 0 2mm 2mm 0;
+         padding: 2.6mm 3.4mm; margin: 2.4mm 0 3mm; }
+  .box p:last-child { margin-bottom: 0; }
+  .box.key { background: #fff6f1; border-left-color: var(--orange); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+  .cols.w64 { grid-template-columns: 1.25fr 1fr; }
+  .cols.w46 { grid-template-columns: 1fr 1.32fr; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin: 2.4mm 0 3mm; }
+  .tile { border: 0.6pt solid var(--rule); border-radius: 2mm; padding: 2.4mm 3mm; }
+  .tile b { display: block; font-size: 15pt; line-height: 1.1; color: var(--navy); font-weight: 700; }
+  .tile span { font-size: 7.8pt; color: var(--muted); line-height: 1.3; display: block; margin-top: 0.8mm; }
+  .chip { display: inline-block; font-size: 7.4pt; font-weight: 600; padding: 0.3mm 2mm; border-radius: 10mm;
+          white-space: nowrap; }
+  .chip.done { background: #e2f3e9; color: var(--good); }
+  .chip.now { background: #fbefd9; color: var(--warn); }
+  .chip.plan { background: #eceff3; color: var(--plan); }
+  .small { font-size: 8.4pt; }
+  .refs { font-size: 8pt; line-height: 1.36; padding-left: 4.4mm; }
+  .refs li { margin-bottom: 0.7mm; }
+  svg text { font-family: "Segoe UI", Calibri, Arial, sans-serif; }
+
+  /* cover */
+  .cover { padding: 0; background: var(--navy); color: #fff; }
+  .cover .top { padding: 20mm 20mm 0; }
+  .cover .tag { font-size: 9pt; letter-spacing: .14em; text-transform: uppercase; color: #9cc6f5; }
+  .cover h1.title { display: block; font-size: 30pt; line-height: 1.1; color: #fff; margin: 6mm 0 4mm; font-weight: 700; }
+  .cover .sub { font-size: 12.5pt; color: #d5e4f7; max-width: 150mm; line-height: 1.4; }
+  .cover .sdg { display: inline-block; margin-top: 6mm; background: var(--orange); color: #fff; font-weight: 600;
+                font-size: 9.4pt; padding: 1.4mm 4mm; border-radius: 10mm; }
+  .cover .hero { position: absolute; left: 22mm; right: 22mm; top: 95mm; }
+  .cover .hero img { height: 114mm; width: auto; display: block; margin: 0 auto; }
+  .cover .hero p { font-size: 7.8pt; color: #9db4d1; text-align: center; margin-top: 1mm; }
+  .cover .panel { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; color: var(--ink);
+                  padding: 8mm 20mm 10mm; }
+  .cover .panel table { font-size: 9.2pt; margin: 0; }
+  .cover .panel th { background: none; border-bottom: 0.8pt solid var(--navy); padding-left: 0; }
+  .cover .panel td { height: 7.2mm; padding-left: 0; border-bottom: 0.5pt solid #c3ccd8; }
+  .cover .meta { display: grid; grid-template-columns: 1.5fr 1fr; gap: 12mm; }
+  .cover .meta .k { font-size: 7.6pt; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-top: 3mm; }
+  .cover .meta .v { font-size: 10pt; font-weight: 600; border-bottom: 0.5pt solid #c3ccd8; min-height: 6.6mm; padding-top: 0.6mm; }
+</style>
+</head>
+<body>
+
+<!-- ===================================================== PAGE 1: COVER -->
+<section class="page cover">
+  <div class="top">
+    <div class="tag">Experiential Learning &middot; Project Synopsis</div>
+    <h1 class="title">Waterlogging Early-Warning for Bengaluru Flood Hotspots</h1>
+    <div class="sub">Predicting which hotspots flood for a given rainfall, and guiding commuters around them in real time.</div>
+    <div class="sdg">SDG 9: Industry, Innovation and Infrastructure</div>
+  </div>
+  <div class="hero">
+    <img src="figures/fig_cover.png" alt="Map of Bengaluru stormwater drains and official flood points">
+    <p>Bengaluru's stormwater drains (blue) and the 388 flood-vulnerable locations recorded by BBMP (orange). Drawn from the project data.</p>
+  </div>
+  <div class="panel">
+    <div class="meta">
+      <div>
+        <table>
+          <tr><th style="width:62%">Team member</th><th>USN</th></tr>
+          <tr><td></td><td></td></tr><tr><td></td><td></td></tr><tr><td></td><td></td></tr><tr><td></td><td></td></tr><tr><td></td><td></td></tr>
+        </table>
+      </div>
+      <div>
+        <div class="k" style="margin-top:0">Guide</div><div class="v"></div>
+        <div class="k">Department</div><div class="v"></div>
+        <div class="k">Institution</div><div class="v">RV College of Engineering, Bengaluru</div>
+        <div class="k">Semester and date</div><div class="v">5th Semester &middot; November 2026</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================== PAGE 2: INTRODUCTION -->
+<section class="page">
+  <div class="run"><span>Waterlogging Early-Warning for Bengaluru Flood Hotspots</span><span>Synopsis</span></div>
+  <h1><span class="n">1</span>Introduction</h1>
+  <p class="lead">Bengaluru does not flood at random. The same underpasses, junctions and low-lying layouts go under water every monsoon, and the city already knows where most of them are. What it cannot yet say is which of them will flood for today's rain, and how a commuter should avoid them.</p>
+  <p>Waterlogging in the city comes from three things acting together. <b>Terrain</b> decides where water collects. <b>Drains</b> decide how fast it leaves, and many are silted, blocked by garbage, undersized or encroached. <b>Rainfall</b> arrives in short, intense bursts that overwhelm the network within an hour. The result is stalled traffic, damaged property, and in the worst cases loss of life, as in the KR Circle underpass in May 2023.</p>
+  <p>The scale of the problem is visible in public records. The civic body and the state remote-sensing centre have mapped hundreds of flood-vulnerable locations, and residents file thousands of complaints about standing water. Figure 1 shows both. The recorded flood points cluster along the valleys that carry the city's primary drains, while the complaints concentrate in the fast-growing outer wards such as Bellandur and Horamavu.</p>
+
+  <figure>
+    <img src="figures/fig_study_area.png" alt="Two maps of Bengaluru: official flood points with primary drains, and flood complaints per ward">
+    <figcaption><b>Figure 1.</b> Study area: the 198 wards of Bengaluru. (a) Flood-vulnerable locations and primary stormwater drains recorded by BBMP and KSRSAC. (b) "Water stagnation" complaints per ward, February 2020 to June 2025. Source: OpenCity portal; maps drawn by the team.</figcaption>
+  </figure>
+
+  <div class="tiles">
+    <div class="tile"><b>388</b><span>official flood-vulnerable locations mapped across the city</span></div>
+    <div class="tile"><b>8,274</b><span>dated flood complaints from residents, 2020 to mid-2025</span></div>
+    <div class="tile"><b>339</b><span>flood complaints on a single day, 19 May 2025</span></div>
+    <div class="tile"><b>198</b><span>wards covered by the study</span></div>
+  </div>
+
+  <h2>What this project builds</h2>
+  <p>We are building a low-cost early-warning system that needs no new sensors. It combines open elevation data, the drain and road networks, rainfall forecasts and real flood records to estimate a <b>Low, Medium or High risk level for each hotspot</b>. A phone-friendly map then warns the user when a hotspot on their route is at risk and suggests an alternative route.</p>
+
+  <h2>Relevance to SDG 9</h2>
+  <p>Drains, culverts and underpasses are infrastructure. Target 9.1 asks for reliable and resilient infrastructure, and this project shows where the existing network fails under rain and which drains matter most, without proposing new construction. It also supports target 9.5 by using open data and open-source software, and contributes to SDG 11 (sustainable cities) and SDG 13 (climate action).</p>
+  <div class="foot"><span>RV College of Engineering &middot; Experiential Learning</span><span>2</span></div>
+</section>
+
+<!-- ===================================================== PAGE 3: PROBLEM + OBJECTIVES -->
+<section class="page">
+  <div class="run"><span>Waterlogging Early-Warning for Bengaluru Flood Hotspots</span><span>Synopsis</span></div>
+  <h1><span class="n">2</span>Problem Definition</h1>
+  <div class="box key">
+    <p><b>Problem statement.</b> Given the observed or forecast rainfall, estimate which flood hotspots in Bengaluru are likely to waterlog, with enough lead time to warn people, and suggest a route that avoids them.</p>
+  </div>
+  <p>People who know the city can often guess where water collects. That does not help a newcomer, a delivery rider or an ambulance driver, and it does not answer the harder questions: <i>will it flood for this much rain, when, and what should I do about it?</i> Figure 2 shows why prediction is possible: flood reports arrive in sharp spikes on a few days, and those days follow heavy rain.</p>
+
+  <figure>
+    <img src="figures/fig_complaints_timeline.png" alt="Daily flood complaints from 2020 to 2025 with three large spikes">
+    <figcaption><b>Figure 2.</b> Flood complaints per day across Bengaluru. The three largest spikes match the major floods of September 2022, October 2024 and May 2025. Source: BBMP grievance records via OpenCity.</figcaption>
+  </figure>
+
+  <h2>Why existing approaches fall short</h2>
+  <table>
+    <tr><th style="width:27%">Existing approach</th><th>Limitation</th><th style="width:33%">How this project responds</th></tr>
+    <tr><td>City-wide rainfall alerts</td><td>One threshold for the whole city. They say a wet day is coming but not which places will flood.</td><td>A risk level for each hotspot</td></tr>
+    <tr><td>Static flood-prone maps</td><td>They show where water collects, but give the same answer every day, whatever the rain.</td><td>Risk that changes with the forecast</td></tr>
+    <tr><td>Hydrodynamic simulators</td><td>They need pipe sizes and cross-sections for every drain, which Bengaluru does not publish.</td><td>A light model built on open data</td></tr>
+    <tr><td>Water-level sensors</td><td>Accurate, but they react after water has risen and cover few points.</td><td>Forecast-based, no new hardware</td></tr>
+    <tr><td>Navigation apps</td><td>They react to traffic that has already built up.</td><td>Rerouting before the user arrives</td></tr>
+  </table>
+
+  <h1 style="margin-top:4mm"><span class="n">3</span>Objectives</h1>
+  <p><b>Main objective.</b> To build and test an early-warning system that predicts the waterlogging risk of Bengaluru's flood hotspots for a given rainfall and guides road users around them.</p>
+  <ol>
+    <li><b>Map terrain vulnerability</b> from a digital elevation model: flow paths, depressions and height above the nearest drain.</li>
+    <li><b>Model the drain network as a graph</b>, find the bottleneck below each hotspot, and test blocked-culvert scenarios.</li>
+    <li><b>Train a prediction model on real flood records</b>: <i>where</i> from official flood points, <i>when</i> from dated complaints and rainfall, comparing a graph neural network with simpler models.</li>
+    <li><b>Validate honestly</b> on years and zones the model has not seen, against a rainfall-only rule.</li>
+    <li><b>Deliver a usable tool</b>: a map app that shows each hotspot's risk level, raises alerts from the live forecast and suggests a flood-aware route.</li>
+  </ol>
+  <div class="foot"><span>RV College of Engineering &middot; Experiential Learning</span><span>3</span></div>
+</section>
+
+<!-- ===================================================== PAGE 4: METHODOLOGY I -->
+<section class="page">
+  <div class="run"><span>Waterlogging Early-Warning for Bengaluru Flood Hotspots</span><span>Synopsis</span></div>
+  <h1><span class="n">4</span>Methodology</h1>
+  <p class="lead">The method has two learning stages built on one physical base. Stage 1 learns <i>where</i> the city floods. Stage 2 learns <i>when</i>. Their outputs combine into a risk level per hotspot, which drives the alerts and the routing.</p>
+
+  <figure>
+    <svg viewBox="0 0 700 372" role="img" aria-label="Flowchart of the method from data sources to phone alert">
+      <defs>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6b7686"/></marker>
+      </defs>
+      <g fill="none" stroke="#6b7686" stroke-width="1.2">
+        <path d="M86 70V104" marker-end="url(#ar)"/><path d="M228 70V104" marker-end="url(#ar)"/>
+        <path d="M292 70V87H372V104" marker-end="url(#ar)"/>
+        <path d="M444 70V104" marker-end="url(#ar)"/><path d="M614 70V104" marker-end="url(#ar)"/>
+        <path d="M170 184V207H282V226" marker-end="url(#ar)"/><path d="M530 184V207H418V226" marker-end="url(#ar)"/>
+        <path d="M350 282V306" marker-end="url(#ar)"/>
+        <path d="M562 254H534" stroke-dasharray="4 4" marker-end="url(#ar)"/>
+        <path d="M232 334H196" marker-end="url(#ar)"/><path d="M468 334H504" marker-end="url(#ar)"/>
+      </g>
+      <g font-size="11.4" text-anchor="middle">
+        <g><rect x="10" y="10" width="152" height="60" rx="7" fill="#f3f6fa" stroke="#c3ccd8"/><text x="86" y="32" font-weight="600" fill="#0f2a4d">Official flood points</text><text x="86" y="48" font-size="10" fill="#556070">388 BBMP / KSRSAC</text><text x="86" y="61" font-size="10" fill="#556070">locations</text></g>
+        <g><rect x="184" y="10" width="152" height="60" rx="7" fill="#f3f6fa" stroke="#c3ccd8"/><text x="260" y="32" font-weight="600" fill="#0f2a4d">Terrain and networks</text><text x="260" y="48" font-size="10" fill="#556070">30 m elevation model,</text><text x="260" y="61" font-size="10" fill="#556070">drains, roads</text></g>
+        <g><rect x="368" y="10" width="152" height="60" rx="7" fill="#f3f6fa" stroke="#c3ccd8"/><text x="444" y="32" font-weight="600" fill="#0f2a4d">Flood complaints</text><text x="444" y="48" font-size="10" fill="#556070">8,274 dated reports</text><text x="444" y="61" font-size="10" fill="#556070">by ward</text></g>
+        <g><rect x="538" y="10" width="152" height="60" rx="7" fill="#f3f6fa" stroke="#c3ccd8"/><text x="614" y="32" font-weight="600" fill="#0f2a4d">Rainfall</text><text x="614" y="48" font-size="10" fill="#556070">history for training,</text><text x="614" y="61" font-size="10" fill="#556070">forecast for alerts</text></g>
+
+        <g><rect x="10" y="104" width="320" height="80" rx="7" fill="#fff" stroke="#1f66c1" stroke-width="1.4"/><text x="170" y="126" font-weight="700" font-size="12.2" fill="#0f2a4d">Stage 1: WHERE does it flood?</text><text x="170" y="143" font-size="10" fill="#556070">Scores every place by how closely it resembles</text><text x="170" y="156" font-size="10" fill="#556070">the official flood points</text><text x="170" y="173" font-size="10" fill="#1f66c1" font-weight="600">Random Forest vs GraphSAGE graph neural network</text></g>
+        <g><rect x="370" y="104" width="320" height="80" rx="7" fill="#fff" stroke="#1f66c1" stroke-width="1.4"/><text x="530" y="126" font-weight="700" font-size="12.2" fill="#0f2a4d">Stage 2: WHEN does it flood?</text><text x="530" y="143" font-size="10" fill="#556070">Probability that a ward reports flooding on a</text><text x="530" y="156" font-size="10" fill="#556070">given day, from rain and ward features</text><text x="530" y="173" font-size="10" fill="#1f66c1" font-weight="600">Rain rule vs gradient boosting vs ward-graph GNN</text></g>
+
+        <g><rect x="166" y="226" width="368" height="56" rx="7" fill="#e6effa" stroke="#1f66c1" stroke-width="2"/><text x="350" y="249" font-weight="700" font-size="12.6" fill="#0f2a4d">Hotspot risk level: Low, Medium or High</text><text x="350" y="267" font-size="10" fill="#556070">Ward risk for the day, adjusted by each hotspot's Stage 1 score</text></g>
+        <g><rect x="562" y="226" width="128" height="56" rx="7" fill="#fff6f1" stroke="#eb6834"/><text x="626" y="247" font-weight="600" fill="#0f2a4d">Independent test</text><text x="626" y="262" font-size="10" fill="#556070">24 news-reported</text><text x="626" y="275" font-size="10" fill="#556070">flood events</text></g>
+
+        <g><rect x="232" y="306" width="236" height="56" rx="7" fill="#fff" stroke="#c3ccd8"/><text x="350" y="329" font-weight="600" fill="#0f2a4d">Alert service</text><text x="350" y="346" font-size="10" fill="#556070">Refreshes with every new forecast</text></g>
+        <g><rect x="10" y="306" width="186" height="56" rx="7" fill="#fff" stroke="#c3ccd8"/><text x="103" y="329" font-weight="600" fill="#0f2a4d">Flood-aware route</text><text x="103" y="346" font-size="10" fill="#556070">Avoids High-risk hotspots</text></g>
+        <g><rect x="504" y="306" width="186" height="56" rx="7" fill="#fff" stroke="#c3ccd8"/><text x="597" y="329" font-weight="600" fill="#0f2a4d">Phone map and alerts</text><text x="597" y="346" font-size="10" fill="#556070">Live GPS, risk shown per hotspot</text></g>
+      </g>
+    </svg>
+    <figcaption><b>Figure 3.</b> Overall method. Four data sources feed two models. Their combined output is one risk level per hotspot, which the app uses for alerts and rerouting. News-reported floods are kept out of training and used only for testing.</figcaption>
+  </figure>
+
+  <h2>4.1 Data collection</h2>
+  <p>All data is open and free. Flood labels come from government records published on the OpenCity urban data portal; nothing is simulated or generated.</p>
+  <table>
+    <tr><th style="width:25%">Dataset</th><th style="width:24%">Source</th><th style="width:22%">Size</th><th>Used for</th></tr>
+    <tr><td>Flood-vulnerable locations</td><td>BBMP, KSRSAC (via OpenCity)</td><td>388 points in 3 layers</td><td>Stage 1 labels</td></tr>
+    <tr><td>Citizen grievances</td><td>BBMP (via OpenCity)</td><td>766,646 complaints, of which 8,274 are "water stagnation"</td><td>Stage 2 labels; drain complaints as a blockage indicator</td></tr>
+    <tr><td>Stormwater drain maps</td><td>BBMP, 2022</td><td>767 km of primary and secondary drains</td><td>Drain features</td></tr>
+    <tr><td>Elevation model</td><td>Copernicus GLO-30</td><td>30 m grid over the city</td><td>Terrain features, flow paths</td></tr>
+    <tr><td>Roads, lakes, waterways</td><td>OpenStreetMap</td><td>9,372 junctions on arterial roads</td><td>Routing and network graph</td></tr>
+    <tr><td>Rainfall, soil moisture</td><td>Open-Meteo</td><td>Hourly, 2020 to present, plus forecast</td><td>Model input and live alerts</td></tr>
+    <tr><td>News-reported floods</td><td>Compiled by the team</td><td>24 hotspot-days with article links</td><td>Independent test set</td></tr>
+  </table>
+  <p><b>Checks made on the data.</b> Every file was opened and counted before use. The complaints name wards by spellings that differ from the ward map, so all 198 names were matched one to one, 71 of them through checked spelling variants. Complaints carry a date and a ward but no street address, and their time of day is unreliable, so only the date is used. Flood points recorded twice at the same place were merged.</p>
+  <div class="foot"><span>RV College of Engineering &middot; Experiential Learning</span><span>4</span></div>
+</section>
+
+<!-- ===================================================== PAGE 5: METHODOLOGY II -->
+<section class="page">
+  <div class="run"><span>Waterlogging Early-Warning for Bengaluru Flood Hotspots</span><span>Synopsis</span></div>
+  <h2 style="margin-top:0">4.2 Terrain and drain network (physical base)</h2>
+  <p>The elevation model is cleaned by filling pits and depressions. Water is then routed downhill cell by cell (the D8 method) to give, for every 30 m cell, the area that drains through it. From this we derive the features that describe how flood-prone the ground is: depression depth, slope, topographic wetness index, height above the nearest drainage line, and how low a spot sits relative to its surroundings.</p>
+  <p>Cells with a large upstream area form drainage lines. These are joined into a <b>directed graph</b> of about 3,000 segments, and each segment is tagged with the mapped drains, lakes and road crossings (culverts) along it. This graph gives each hotspot a path to its outlet, the bottleneck segment on that path, and a way to simulate a blocked culvert. A physics estimate compares runoff from the rational method (Q = C&middot;i&middot;A) with drain capacity to give each hotspot a rain threshold. In the learning stages this estimate serves as an input feature and as a baseline.</p>
+
+  <div class="cols">
+    <div>
+      <h2>4.3 Stage 1: where it floods</h2>
+      <ul>
+        <li><b>Sample:</b> a location in the city (a node of the combined road and drain graph).</li>
+        <li><b>Label:</b> 1 if it lies at an official flood point. Other locations are unlabelled, not proven safe.</li>
+        <li><b>Features:</b> the terrain measures above, distance to a mapped drain, drain density, distance to lakes, road class.</li>
+        <li><b>Models:</b> logistic regression, Random Forest, and a GraphSAGE graph neural network that also uses each node's neighbours.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>4.4 Stage 2: when it floods</h2>
+      <ul>
+        <li><b>Sample:</b> one ward on one day (387,882 ward-days).</li>
+        <li><b>Label:</b> 1 if the ward has a flood complaint that day (6,029 cases).</li>
+        <li><b>Features:</b> rain today and over the previous 1, 3 and 7 days, the peak hour, ward terrain, number of official flood points, and drain complaints in the last 30 days.</li>
+        <li><b>Models:</b> a rainfall rule, logistic regression, gradient boosting, and a GNN with wards as nodes.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="box">
+    <p><b>Why a graph neural network can be trained here.</b> Stage 1 is semi-supervised node classification: a few labelled nodes, many unlabelled ones, and a graph linking them. The method is known to work with few labels; the original graph convolutional network paper trained on 140 labelled nodes out of 2,708. We have several hundred labelled locations. We do not train on a hand-written risk formula, because a model can only learn to copy such a formula and could not then be checked against real floods.</p>
+  </div>
+
+  <h2>4.5 Risk level, alerts and routing</h2>
+  <p>Each day, a hotspot takes its ward's probability from Stage 2 and is moved up or down by its own Stage 1 score. The result is banded into Low, Medium and High. High-risk hotspots become no-go zones on the road network and Medium ones are penalised. A shortest-path search (Dijkstra's algorithm) then returns the usual route and a flood-aware route. The service repeats this whenever a new forecast arrives, and raises a "watch" when a hotspot is expected to reach High within three days.</p>
+
+  <h2>4.6 Validation design</h2>
+  <figure style="margin-top:1mm">
+    <svg viewBox="0 0 700 122" role="img" aria-label="Timeline showing training, tuning and test periods">
+      <g font-size="12.4" text-anchor="middle">
+        <text x="10" y="16" text-anchor="start" font-size="11.6" fill="#556070">Stage 2 is split by time: the model is always tested on a later period it has never seen.</text>
+        <rect x="10" y="28" width="372" height="42" rx="6" fill="#e6effa" stroke="#1f66c1"/><text x="196" y="54" font-weight="600" fill="#0f2a4d">TRAIN: 2020, 2021, 2022</text>
+        <rect x="388" y="28" width="120" height="42" rx="6" fill="#fbefd9" stroke="#b7791f"/><text x="448" y="54" font-weight="600" fill="#0f2a4d">TUNE: 2023</text>
+        <rect x="514" y="28" width="176" height="42" rx="6" fill="#fff6f1" stroke="#eb6834" stroke-width="1.6"/><text x="602" y="54" font-weight="600" fill="#0f2a4d">TEST: 2024 to mid-2025</text>
+        <text x="10" y="96" text-anchor="start" font-size="11.6" fill="#556070">Stage 1 is split by place: each of the 8 BBMP zones is held out in turn and predicted by a model</text>
+        <text x="10" y="112" text-anchor="start" font-size="11.6" fill="#556070">trained on the other 7. The test period is used once, after all choices are fixed on the tuning year.</text>
+      </g>
+    </svg>
+    <figcaption><b>Figure 4.</b> How data is split. Random splits are avoided because neighbouring places and adjacent days resemble each other and would inflate the scores.</figcaption>
+  </figure>
+  <p>Every model is compared with the rainfall-only rule and with the physics estimate on the same split, using the measures listed in Section 6. The baseline results in Section 7 were produced before the tuning year was separated, so they use 2020 to 2023 for training.</p>
+  <div class="foot"><span>RV College of Engineering &middot; Experiential Learning</span><span>5</span></div>
+</section>
+
+<!-- ===================================================== PAGE 6: PROJECT EXECUTION -->
+<section class="page">
+  <div class="run"><span>Waterlogging Early-Warning for Bengaluru Flood Hotspots</span><span>Synopsis</span></div>
+  <h1><span class="n">5</span>Project Execution</h1>
+  <p class="lead">The project is executed in six phases. Four are complete, one is in progress and one is planned. All code and data are kept in a shared Git repository so that every result can be reproduced.</p>
+
+  <figure>
+    <svg viewBox="0 0 700 150" role="img" aria-label="Six project phases with their status">
+      <g font-size="10.4" text-anchor="middle">
+        <g fill="none" stroke="#c3ccd8" stroke-width="2"><path d="M62 40H638"/></g>
+        <g>
+          <circle cx="62" cy="40" r="15" fill="#1e8a4c"/><text x="62" y="44.5" fill="#fff" font-weight="700" font-size="12">1</text>
+          <circle cx="177" cy="40" r="15" fill="#1e8a4c"/><text x="177" y="44.5" fill="#fff" font-weight="700" font-size="12">2</text>
+          <circle cx="292" cy="40" r="15" fill="#1e8a4c"/><text x="292" y="44.5" fill="#fff" font-weight="700" font-size="12">3</text>
+          <circle cx="408" cy="40" r="15" fill="#1e8a4c"/><text x="408" y="44.5" fill="#fff" font-weight="700" font-size="12">4</text>
+          <circle cx="523" cy="40" r="15" fill="#b7791f"/><text x="523" y="44.5" fill="#fff" font-weight="700" font-size="12">5</text>
+          <circle cx="638" cy="40" r="15" fill="#fff" stroke="#6b7686" stroke-width="2"/><text x="638" y="44.5" fill="#6b7686" font-weight="700" font-size="12">6</text>
+        </g>
+        <g fill="#0f2a4d" font-weight="600">
+          <text x="62" y="76">Problem study</text><text x="177" y="76">Terrain and</text><text x="177" y="89">drain network</text>
+          <text x="292" y="76">Physics model,</text><text x="292" y="89">routing, dashboard</text>
+          <text x="408" y="76">Real flood data,</text><text x="408" y="89">baseline models</text>
+          <text x="523" y="76">GNN models and</text><text x="523" y="89">comparison</text>
+          <text x="638" y="76">Phone demo and</text><text x="638" y="89">final validation</text>
+        </g>
+        <g font-size="9.4" font-weight="600">
+          <text x="62" y="112" fill="#1e8a4c">&#10003; Complete</text><text x="177" y="112" fill="#1e8a4c">&#10003; Complete</text>
+          <text x="292" y="112" fill="#1e8a4c">&#10003; Complete</text><text x="408" y="112" fill="#1e8a4c">&#10003; Complete</text>
+          <text x="523" y="112" fill="#b7791f">&#9679; In progress</text><text x="638" y="112" fill="#6b7686">&#9675; Planned</text>
+        </g>
+        <text x="350" y="140" font-size="9.6" fill="#556070">Field visits to selected hotspots run alongside phases 5 and 6 to supply drain measurements for a case study.</text>
+      </g>
+    </svg>
+    <figcaption><b>Figure 5.</b> Project phases and current status.</figcaption>
+  </figure>
+
+  <table>
+    <tr><th style="width:4%">#</th><th style="width:19%">Phase</th><th>Work carried out or planned</th><th style="width:25%">Output</th><th style="width:13%">Status</th></tr>
+    <tr><td>1</td><td>Problem study</td><td>Literature review, SDG mapping, shortlisting of recurring hotspots, review feedback from evaluators (add route guidance, justify the model).</td><td>Phase-I presentation, hotspot list</td><td><span class="chip done">Complete</span></td></tr>
+    <tr><td>2</td><td>Terrain and drain network</td><td>Downloaded and processed the elevation model; computed flow paths and terrain features; built the directed drain graph with culverts and lakes.</td><td>Terrain layers, drain graph, maps</td><td><span class="chip done">Complete</span></td></tr>
+    <tr><td>3</td><td>Physics model, routing, dashboard</td><td>Per-hotspot rain thresholds, blocked-culvert scenarios, flood-aware routing on the road graph, web dashboard with live forecast and a "watch" level.</td><td>Working web application</td><td><span class="chip done">Complete</span></td></tr>
+    <tr><td>4</td><td>Real flood data, baselines</td><td>Located and verified government flood records; matched all 198 ward names; built the label tables and rain history; trained baseline models for both stages.</td><td>Label datasets, baseline results (Section 7)</td><td><span class="chip done">Complete</span></td></tr>
+    <tr><td>5</td><td>GNN models and comparison</td><td>Attach labels to the combined road and drain graph; add drain and built-up features; train GraphSAGE (Stage 1) and the ward-graph GNN (Stage 2); compare with baselines on identical splits.</td><td>Model comparison table, chosen model</td><td><span class="chip now">In progress</span></td></tr>
+    <tr><td>6</td><td>Phone demo and final validation</td><td>Show risk levels in the app; phone access with GPS; replay of the 19 May 2025 storm; hotspot-level test on news-reported floods; final report.</td><td>Demonstration, final report</td><td><span class="chip plan">Planned</span></td></tr>
+  </table>
+
+  <div class="cols w64">
+    <div>
+      <h2>Team organisation</h2>
+      <table>
+        <tr><th style="width:36%">Role</th><th>Responsibility</th></tr>
+        <tr><td>Data</td><td>Source files, ward matching, rain history, label tables</td></tr>
+        <tr><td>Stage 1 model</td><td>Where-it-floods model and GraphSAGE</td></tr>
+        <tr><td>Stage 2 model</td><td>Ward-day model, baselines, validation figures</td></tr>
+        <tr><td>Application</td><td>Risk levels, routing, phone demo, replay mode</td></tr>
+        <tr><td>Report and review</td><td>Documentation, slides, checking every reported number</td></tr>
+      </table>
+    </div>
+    <div>
+      <h2>Experiential learning cycle</h2>
+      <p class="small">The work follows Kolb's cycle. <b>Experience:</b> observing how and where the city floods, through records and site visits. <b>Reflection:</b> the first review showed that naming hotspots was not enough, and the first model plan had no ground truth. <b>Conceptualisation:</b> a two-stage design trained on real records. <b>Application:</b> testing on unseen years and demonstrating on a real storm.</p>
+    </div>
+  </div>
+  <div class="foot"><span>RV College of Engineering &middot; Experiential Learning</span><span>6</span></div>
+</section>
+
+<!-- ===================================================== PAGE 7: TOOLS AND TECHNIQUES -->
+<section class="page">
+  <div class="run"><span>Waterlogging Early-Warning for Bengaluru Flood Hotspots</span><span>Synopsis</span></div>
+  <h1><span class="n">6</span>Tools and Techniques Used</h1>
+  <p class="lead">The system is written in Python and uses only open-source libraries and open data. It runs on an ordinary laptop, which keeps the cost close to zero.</p>
+
+  <figure>
+    <svg viewBox="0 0 700 176" role="img" aria-label="System architecture in four layers">
+      <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6b7686"/></marker></defs>
+      <g fill="none" stroke="#6b7686" stroke-width="1.2"><path d="M166 88H190" marker-end="url(#ar2)"/><path d="M346 88H370" marker-end="url(#ar2)"/><path d="M526 88H550" marker-end="url(#ar2)"/></g>
+      <g font-size="10.2" text-anchor="middle">
+        <g><rect x="10" y="12" width="156" height="152" rx="8" fill="#f3f6fa" stroke="#c3ccd8"/><text x="88" y="34" font-weight="700" font-size="11.6" fill="#0f2a4d">Data sources</text>
+          <text x="88" y="58" fill="#556070">Copernicus elevation</text><text x="88" y="76" fill="#556070">OpenStreetMap</text><text x="88" y="94" fill="#556070">OpenCity: BBMP records</text><text x="88" y="112" fill="#556070">Open-Meteo rainfall</text><text x="88" y="130" fill="#556070">News-reported floods</text><text x="88" y="150" font-size="9.2" fill="#1f66c1" font-weight="600">open, no cost</text></g>
+        <g><rect x="190" y="12" width="156" height="152" rx="8" fill="#fff" stroke="#1f66c1" stroke-width="1.4"/><text x="268" y="34" font-weight="700" font-size="11.6" fill="#0f2a4d">Processing and models</text>
+          <text x="268" y="58" fill="#556070">Terrain layers</text><text x="268" y="76" fill="#556070">Drain and road graphs</text><text x="268" y="94" fill="#556070">Label and rain tables</text><text x="268" y="112" fill="#556070">Stage 1 and Stage 2</text><text x="268" y="130" fill="#556070">Backtests</text><text x="268" y="150" font-size="9.2" fill="#1f66c1" font-weight="600">Python pipeline</text></g>
+        <g><rect x="370" y="12" width="156" height="152" rx="8" fill="#fff" stroke="#1f66c1" stroke-width="1.4"/><text x="448" y="34" font-weight="700" font-size="11.6" fill="#0f2a4d">Alert service</text>
+          <text x="448" y="58" fill="#556070">Fetches live forecast</text><text x="448" y="76" fill="#556070">Scores every hotspot</text><text x="448" y="94" fill="#556070">Builds flood zones</text><text x="448" y="112" fill="#556070">Computes routes</text><text x="448" y="130" fill="#556070">Ranks drains to clear</text><text x="448" y="150" font-size="9.2" fill="#1f66c1" font-weight="600">FastAPI web service</text></g>
+        <g><rect x="550" y="12" width="140" height="152" rx="8" fill="#e6effa" stroke="#1f66c1" stroke-width="2"/><text x="620" y="34" font-weight="700" font-size="11.6" fill="#0f2a4d">User's phone</text>
+          <text x="620" y="58" fill="#556070">Map of hotspots</text><text x="620" y="76" fill="#556070">Low / Medium / High</text><text x="620" y="94" fill="#556070">Alerts and watch</text><text x="620" y="112" fill="#556070">Suggested route</text><text x="620" y="130" fill="#556070">GPS position</text><text x="620" y="150" font-size="9.2" fill="#1f66c1" font-weight="600">Leaflet web app</text></g>
+      </g>
+    </svg>
+    <figcaption><b>Figure 6.</b> System architecture. Data flows left to right; the phone only displays results, so it needs no heavy computation.</figcaption>
+  </figure>
+
+  <div class="cols w46">
+    <div>
+      <h2>Software tools</h2>
+      <table>
+        <tr><th style="width:36%">Purpose</th><th>Tools</th></tr>
+        <tr><td>Language</td><td>Python 3.13</td></tr>
+        <tr><td>Raster and terrain</td><td>rasterio, pysheds, NumPy, SciPy</td></tr>
+        <tr><td>Maps and geometry</td><td>GeoPandas, Shapely, pyproj</td></tr>
+        <tr><td>Networks</td><td>OSMnx, NetworkX</td></tr>
+        <tr><td>Machine learning</td><td>scikit-learn; PyTorch Geometric for the GNN (phase 5)</td></tr>
+        <tr><td>Data handling</td><td>pandas</td></tr>
+        <tr><td>Web service</td><td>FastAPI, Uvicorn</td></tr>
+        <tr><td>Map interface</td><td>Leaflet, OpenStreetMap tiles</td></tr>
+        <tr><td>Charts</td><td>Matplotlib, Folium</td></tr>
+        <tr><td>Collaboration</td><td>Git and GitHub</td></tr>
+      </table>
+    </div>
+    <div>
+      <h2>Techniques</h2>
+      <table>
+        <tr><th style="width:39%">Technique</th><th>What it does in this project</th></tr>
+        <tr><td>D8 flow routing and flow accumulation</td><td>Finds where water travels and how much land drains to each point</td></tr>
+        <tr><td>Height above nearest drainage, wetness index</td><td>Scores how easily a spot collects water</td></tr>
+        <tr><td>Rational method, Manning's equation</td><td>Estimates runoff and the capacity of a measured drain</td></tr>
+        <tr><td>Graph traversal, bottleneck search, Dijkstra's shortest path</td><td>Traces each hotspot's drain path, finds the limiting segment, and computes routes</td></tr>
+        <tr><td>Logistic regression, Random Forest, gradient boosting</td><td>Baseline and tabular prediction models</td></tr>
+        <tr><td>Graph neural network (GraphSAGE)</td><td>Learns from each node and its neighbours in the network</td></tr>
+        <tr><td>Spatial and temporal hold-out, bootstrap</td><td>Gives honest accuracy figures with uncertainty ranges</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <h2>Evaluation measures</h2>
+  <table>
+    <tr><th style="width:24%">Measure</th><th>Meaning</th><th style="width:30%">Why we report it</th></tr>
+    <tr><td>AUC</td><td>The chance that a flooded case is ranked above a non-flooded one. 0.5 is guessing, 1.0 is perfect.</td><td>Overall ranking skill</td></tr>
+    <tr><td>Recall at 5% false alarms</td><td>The share of real flood cases caught when only 5% of quiet cases are allowed to raise an alert.</td><td>What a user would experience</td></tr>
+    <tr><td>Within-day AUC</td><td>AUC computed across wards on days when ten or more wards reported flooding.</td><td>Whether the right places are picked, not just the right day</td></tr>
+    <tr><td>Average precision</td><td>Precision averaged over all alert thresholds.</td><td>Honest when floods are rare</td></tr>
+  </table>
+
+  <div class="box">
+    <p><b>Field instruments (case-study visits).</b> A measuring tape and marked pole for drain width, depth and silt, a phone GPS, a level for slope, and a fixed set of questions for residents. The measurements feed Manning's equation to give a drain's true capacity.</p>
+  </div>
+  <div class="foot"><span>RV College of Engineering &middot; Experiential Learning</span><span>7</span></div>
+</section>
+
+<!-- ===================================================== PAGE 8: PARTIAL RESULTS I -->
+<section class="page">
+  <div class="run"><span>Waterlogging Early-Warning for Bengaluru Flood Hotspots</span><span>Synopsis</span></div>
+  <h1><span class="n">7</span>Partial Results</h1>
+  <p class="lead">Phases 1 to 4 are complete. The results below come from the code in the project repository. They are baseline results: the graph neural network and the additional features of phase 5 will be measured against them.</p>
+
+  <h2>7.1 The flood records are real and track actual floods</h2>
+  <p>Before training on complaints, we checked that they reflect flooding. They do. The three busiest days in five years of records are 19 May 2025 (339 complaints), 22 October 2024 (236) and 5 September 2022 (221). All three are major floods that newspapers reported independently and that were already in our news-based event list. Daily complaint counts also rise steadily with rainfall from a separate source (rank correlation 0.57 with two-day rain).</p>
+
+  <h2>7.2 Stage 1 baseline: where it floods</h2>
+  <div class="cols">
+    <figure style="margin-top:0">
+      <img src="figures/fig_susceptibility.png" alt="Map of terrain susceptibility with official flood points">
+      <figcaption><b>Figure 7.</b> Terrain susceptibility computed from the elevation model (darker is more flood-prone), with official flood points. Grey lines are zone boundaries.</figcaption>
+    </figure>
+    <div>
+      <p>Using terrain features only, three models were trained to separate 372 official flood locations (the 388 points, merged where closer than 100 m) from 4,000 random background locations. Each of the eight zones was held out in turn.</p>
+      <table>
+        <tr><th>Model</th><th class="num">Mean AUC</th><th class="num">Flood points in top 20% of area</th></tr>
+        <tr><td>Logistic regression</td><td class="num">0.68</td><td class="num">46%</td></tr>
+        <tr><td>Random Forest</td><td class="num">0.68</td><td class="num">45%</td></tr>
+        <tr><td>Gradient boosting</td><td class="num">0.67</td><td class="num">47%</td></tr>
+      </table>
+      <p><b>Reading the result.</b> Terrain alone carries real signal: nearly half of all official flood points fall inside the fifth of the city the model ranks most susceptible. Skill varies by zone, from 0.53 in Dasarahalli to 0.77 in Yelahanka (Random Forest). It is also clearly incomplete. A 30 m elevation model cannot see an underpass or a blocked drain, and the dark bands in Figure 7 follow natural valleys while many flood points lie away from them.</p>
+      <p>This is the gap phase 5 addresses, by adding mapped-drain and built-up features and by letting the graph neural network use each location's neighbours. A published open project on the same labels reports 0.775 with a richer feature set, which indicates the headroom available.</p>
+    </div>
+  </div>
+
+  <h2>7.3 Drain network and terrain layers</h2>
+  <div class="tiles">
+    <div class="tile"><b>~3,000</b><span>drain segments in the directed graph built from flow paths</span></div>
+    <div class="tile"><b>767 km</b><span>of mapped primary and secondary drains added from BBMP</span></div>
+    <div class="tile"><b>9,372</b><span>road junctions in the routing network</span></div>
+    <div class="tile"><b>198 / 198</b><span>ward names matched between complaints and the ward map</span></div>
+  </div>
+  <p>The drain paths traced from the elevation model agree with the city's known drainage. Water from Silk Board and Madiwala is routed to Agara Lake, Koramangala drains into the K-100 valley channel, and Hebbal drains to Nagawara Lake. This agreement gives confidence in the terrain base on which both learning stages rely.</p>
+  <div class="foot"><span>RV College of Engineering &middot; Experiential Learning</span><span>8</span></div>
+</section>
+
+<!-- ===================================================== PAGE 9: PARTIAL RESULTS II -->
+<section class="page">
+  <div class="run"><span>Waterlogging Early-Warning for Bengaluru Flood Hotspots</span><span>Synopsis</span></div>
+  <h2 style="margin-top:0">7.4 Stage 2 baseline: when it floods</h2>
+  <p>Models were trained on 2020 to 2023 and tested on 2024 to June 2025: 106,128 ward-days that the models never saw, of which 2,223 had a flood complaint.</p>
+  <figure>
+    <img src="figures/fig_stage2.png" alt="Bar charts comparing rain-only models with models that add ward features">
+    <figcaption><b>Figure 8.</b> Stage 2 on the unseen test period. Grey bars use rainfall only; blue bars add ward features. The right panel is scored only on the 53 days when ten or more wards reported flooding.</figcaption>
+  </figure>
+  <div class="cols" style="grid-template-columns: 1.7fr 1fr">
+    <table style="margin-top:0">
+      <tr><th>Model</th><th class="num">AUC</th><th class="num">Recall at 5% false alarms</th><th class="num">Within-day AUC</th></tr>
+      <tr><td>Rule: two-day rain total</td><td class="num">0.73</td><td class="num">0.26</td><td class="num">0.46</td></tr>
+      <tr><td>Rain only, logistic regression</td><td class="num">0.73</td><td class="num">0.23</td><td class="num">0.48</td></tr>
+      <tr><td>Rain + soil moisture</td><td class="num">0.72</td><td class="num">0.22</td><td class="num">0.49</td></tr>
+      <tr><td>Rain + ward terrain + flood points</td><td class="num">0.80</td><td class="num">0.32</td><td class="num">0.70</td></tr>
+      <tr class="hl"><td>+ drain complaints (30 days)</td><td class="num">0.80</td><td class="num">0.33</td><td class="num">0.72</td></tr>
+    </table>
+    <div class="box key" style="margin-top:0">
+      <p><b>Main finding so far.</b> Rainfall tells us the <i>day</i> but not the <i>place</i>. On flood days a rain-only model ranks wards no better than chance (0.46). Adding ward features raises this to 0.72. This is what the project adds over a rainfall alert.</p>
+    </div>
+  </div>
+  <p>Two further observations. Soil moisture, suggested as an extra input, adds almost nothing here. And recall is still modest: at a 5% false-alarm rate the best baseline catches about one flood report in three, partly because the available rainfall data is coarse and smooths out short bursts.</p>
+
+  <h2>7.5 Working application with flood-aware routing</h2>
+  <div class="cols" style="grid-template-columns: 2.5fr 1fr; gap: 5mm">
+    <figure style="margin-top:0">
+      <img src="figures/fig_dashboard.png" alt="Screenshot of the web application showing hotspots and two routes" style="border:0.6pt solid var(--rule); border-radius:2mm">
+      <figcaption><b>Figure 9.</b> The web application in a 30 mm/h scenario. The usual route from Koramangala to Marathahalli (grey, dashed) crosses three red hotspots; the suggested route (green) avoids them.</figcaption>
+    </figure>
+    <div class="small">
+      <p>The application works end to end with the physics-based thresholds; the learned risk levels will replace them in phase 6.</p>
+      <p>In the scenario shown, the usual route is 13.3 km and 14 minutes and passes Silk Board, Madiwala and Bellandur. The suggested route is 13.5 km and 18 minutes and avoids all three.</p>
+      <p>The app also reads the live Open-Meteo forecast, shows a "watch" for hotspots expected to be at risk within three days, lets the user test a blocked culvert, and lists the drains whose clearing would help most.</p>
+    </div>
+  </div>
+  <p>In a test on 2024&ndash;25 forecasts, same-day alerts flagged 7 of 12 news-reported floods, where a city-wide 40 mm/h rule flagged none. Drain capacities in that test are assumed, so the figure is indicative.</p>
+  <div class="foot"><span>RV College of Engineering &middot; Experiential Learning</span><span>9</span></div>
+</section>
+
+<!-- ===================================================== PAGE 10: CONCLUSION -->
+<section class="page">
+  <div class="run"><span>Waterlogging Early-Warning for Bengaluru Flood Hotspots</span><span>Synopsis</span></div>
+  <h1><span class="n">8</span>Conclusion</h1>
+  <p class="lead">Bengaluru's waterlogging is repeated, located and largely predictable. This project turns that observation into a working, low-cost tool: it estimates the flood risk of each hotspot from the rainfall forecast and guides a road user around the hotspots at risk.</p>
+  <p>The work so far establishes three things. First, the physical base is sound: flow paths derived from open elevation data reproduce the city's known drainage. Second, the system rests on real evidence. We located and verified government records with 388 mapped flood locations and 8,274 dated flood complaints, and showed that the complaints follow actual floods. Third, learning from these records adds something a rainfall alert cannot. On unseen data from 2024&ndash;25, a rain-only model could not tell which wards would flood on a flood day, while a model with ward features could (within-day AUC 0.46 against 0.72).</p>
+  <p>The remaining work is defined and under way: training the graph neural networks and comparing them with the baselines on identical tests, converting model output into Low, Medium and High levels in the app, and demonstrating the system on a phone with a replay of the 19 May 2025 storm. Whichever model performs best will be used, and the comparison will be reported as it stands.</p>
+
+  <div class="cols">
+    <div>
+      <h2>Limitations we state openly</h2>
+      <ul class="small">
+        <li>A complaint is a report of standing water, not a measured flood. It names a ward, not a street, and active wards report more.</li>
+        <li>The official flood points are recorded locations, not a complete history. Unlabelled places are not proven safe.</li>
+        <li>Rainfall data is coarse (about 10 km) and underestimates short bursts. Gauge data from KSNDMC would improve it.</li>
+        <li>The 30 m elevation model cannot resolve underpass dips or kerb heights.</li>
+        <li>Drain capacities are assumed until field measurements replace them.</li>
+        <li>Roads are blocked by distance to a hotspot, not by simulated water spread.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Expected outcomes</h2>
+      <ul class="small">
+        <li>A tested model that gives a risk level for each hotspot for a given rainfall forecast.</li>
+        <li>A comparison of a graph neural network with simpler models on real Bengaluru data, validated by place and by time.</li>
+        <li>A phone-ready map with alerts and flood-aware routing.</li>
+        <li>A ranked list of drains whose clearing would reduce flooding most, useful to the civic body.</li>
+        <li>A cleaned, documented dataset of flood labels for the city that others can reuse.</li>
+      </ul>
+      <h2>Future scope</h2>
+      <p class="small">Street-level labels from traffic-police advisories and citizen photos; rain-gauge and radar input; a higher-resolution elevation model; and push notifications for regular commuters.</p>
+    </div>
+  </div>
+
+  <div class="box key">
+    <p><b>In one line.</b> The city already knows where it floods. This project estimates which hotspots will flood for today's rain, and shows the way around them.</p>
+  </div>
+
+  <h2>References</h2>
+  <ol class="refs">
+    <li>OpenCity Urban Data Portal, <i>Flooding Locations in Bengaluru Urban</i>; <i>BBMP Grievances Data</i>; <i>Bengaluru Stormwater Drains Maps</i>; <i>BBMP Ward Information</i>. data.opencity.in (records of BBMP and KSRSAC; accessed 11 November 2026).</li>
+    <li>J. F. O'Callaghan and D. M. Mark, "The extraction of drainage networks from digital elevation data," <i>Computer Vision, Graphics, and Image Processing</i>, 28(3), 1984.</li>
+    <li>A. D. Nobre et al., "Height Above the Nearest Drainage: a hydrologically relevant new terrain model," <i>Journal of Hydrology</i>, 404, 2011.</li>
+    <li>G. Boeing, "OSMnx: New methods for acquiring, constructing, analyzing, and visualizing complex street networks," <i>Computers, Environment and Urban Systems</i>, 65, 2017.</li>
+    <li>T. N. Kipf and M. Welling, "Semi-supervised classification with graph convolutional networks," ICLR, 2017.</li>
+    <li>R. Bentivoglio et al., "Rapid spatio-temporal flood modelling via hydraulics-based graph neural networks," <i>Hydrology and Earth System Sciences</i>, 27, 2023.</li>
+    <li>C. Agonafir et al., "Understanding New York City street flooding through 311 complaints," <i>Journal of Hydrology</i>, 2022.</li>
+    <li>D. R. Roberts et al., "Cross-validation strategies for data with temporal, spatial, hierarchical, or phylogenetic structure," <i>Ecography</i>, 40(8), 2017.</li>
+    <li>Copernicus DEM GLO-30 (European Space Agency); OpenStreetMap contributors; Open-Meteo weather API.</li>
+  </ol>
+  <div class="foot"><span>RV College of Engineering &middot; Experiential Learning</span><span>10</span></div>
+</section>
+
+</body>
+</html>

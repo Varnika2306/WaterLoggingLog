@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Synopsis: Waterlogging Early-Warning for Bengaluru Flood Hotspots</title>
+<style>
+  @page { size: A4; margin: 22mm 23mm 20mm; }
+  html, body { margin: 0; padding: 0; }
+  body { font: 12pt/1.36 "Times New Roman", Times, serif; color: #000; }
+  .label { text-align: center; font-size: 12pt; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 3mm; }
+  h1 { text-align: center; font-size: 16pt; line-height: 1.25; margin: 0 0 2mm; font-weight: bold; }
+  .sub { text-align: center; font-size: 11.5pt; margin: 0 0 6mm; font-style: italic; }
+  p { margin: 0 0 3.6mm; text-align: justify; hyphens: auto; }
+  p:last-child { margin-bottom: 0; }
+</style>
+</head>
+<body>
+  <div class="label">Synopsis</div>
+  <h1>Waterlogging Early-Warning for Bengaluru Flood Hotspots</h1>
+  <div class="sub">SDG 9: Industry, Innovation and Infrastructure</div>
+
+  <p>Bengaluru does not flood at random: the same underpasses, junctions and low-lying layouts are waterlogged every monsoon. The cause is a combination of terrain that collects water, stormwater drains that are silted, blocked or undersized, and short, intense bursts of rain. The scale is visible in public records. The civic body and the state remote-sensing centre have mapped 388 flood-vulnerable locations, and residents filed 8,274 complaints of standing water between 2020 and mid-2025, with 339 on a single day, 19 May 2025. Yet the tools available today do not tell a road user what to do. Rainfall alerts cover the whole city with one threshold, flood-prone maps give the same answer whatever the rain, and navigation apps react only after traffic has built up. The problem this project addresses is therefore: given the forecast rainfall, estimate which hotspots are likely to waterlog, and guide commuters around them before they arrive.</p>
+
+  <p>The method uses only open data and open-source software. A 30 m digital elevation model is processed to trace how water flows across the city and to score how easily each location collects it, and the drainage lines are assembled into a directed graph that links every hotspot to its outlet and its bottleneck culvert. On this physical base, two models are trained on real government records. The first learns <i>where</i> flooding occurs, from the official flood-vulnerable locations. The second learns <i>when</i> it occurs, from dated citizen complaints in each of the 198 wards together with hourly rainfall. In both stages a graph neural network (GraphSAGE) is compared with logistic regression, Random Forest and gradient boosting, and every model is tested on zones and years it has not seen. The two outputs are combined into a Low, Medium or High risk level for each hotspot. High-risk hotspots are then treated as blocked on the road network, and a shortest-path search suggests an alternative route in a map-based web application that reads the live rainfall forecast.</p>
+
+  <p>The outcome so far is a working web application that shows hotspot risk on a map, raises alerts from the forecast and suggests a flood-aware route; in a test scenario it steers a Koramangala to Marathahalli trip away from three flooded hotspots for four extra minutes. Baseline models trained on the real records give measurable results on unseen data from 2024&ndash;25. Using terrain alone, the first stage separates official flood locations from other places with an AUC of 0.68. In the second stage, a rainfall-only rule scores 0.73, and adding ward features raises this to 0.80. More importantly, on days of widespread flooding the rainfall rule cannot tell which wards will flood (0.46, no better than chance), while the model with ward features can (0.72). The graph neural networks are now being trained against these baselines. The final outcome will be a validated risk model, a phone-ready application demonstrated on a replay of the May 2025 storm, a documented dataset of flood labels for the city, and a ranked list of drains whose clearing would reduce flooding the most.</p>
+</body>
+</html>

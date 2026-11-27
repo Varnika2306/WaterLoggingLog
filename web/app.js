@@ -38,7 +38,10 @@ function effectiveTheme() {
   if (t) return t;
   return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
-if (storedTheme()) document.documentElement.dataset.theme = storedTheme();
+// ?theme=light or ?theme=dark pins the theme for one visit (used for screenshots).
+const forcedTheme = new URLSearchParams(location.search).get("theme");
+if (forcedTheme === "light" || forcedTheme === "dark") document.documentElement.dataset.theme = forcedTheme;
+else if (storedTheme()) document.documentElement.dataset.theme = storedTheme();
 
 // ---------------- map ----------------
 const map = L.map("map", { zoomControl: true, attributionControl: true }).setView([12.965, 77.63], 12);
