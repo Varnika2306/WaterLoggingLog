@@ -7,3 +7,5 @@ export/
 cache/
 .claude/
 .DS_Store
+training/checkpoints/
+training/sage_improvements/checkpoints/

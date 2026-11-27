@@ -1,0 +1,22 @@
+experiment,configuration,macro_top20_capture,pooled_top20_capture,macro_ap,pooled_ap,macro_roc_auc,pooled_roc_auc
+Baseline Benchmark,"GraphSAGE Baseline (Raw Features, 2L, BCE)",41.59% ± 11.08%,41.57%,0.1016 ± 0.0370,0.1001,0.6798 ± 0.0743,0.6734
+Exp A: Features,F0_baseline,41.59% ± 11.08%,41.57%,0.1016 ± 0.0370,0.1001,0.6798 ± 0.0743,0.6734
+Exp A: Features,F1_is_drain,42.53% ± 11.78%,42.35%,0.1041 ± 0.0383,0.1033,0.6835 ± 0.0736,0.6785
+Exp A: Features,F2_heavy_tails,41.74% ± 10.98%,42.19%,0.1027 ± 0.0386,0.1028,0.6822 ± 0.0729,0.6771
+Exp A: Features,F3a_sqrt_depression,41.64% ± 11.37%,42.23%,0.1034 ± 0.0379,0.103,0.6843 ± 0.0738,0.6792
+Exp A: Features,F3b_log1p_depression,41.52% ± 11.20%,42.35%,0.1030 ± 0.0381,0.1029,0.6834 ± 0.0726,0.6783
+Exp A: Features,F3c_has_depression,42.21% ± 12.30%,42.90%,0.1083 ± 0.0448,0.1053,0.6873 ± 0.0770,0.6804
+Exp B: Architecture,B0_Standard_2L,42.21% ± 12.30%,42.90%,0.1083 ± 0.0448,0.1053,0.6873 ± 0.0770,0.6804
+Exp B: Architecture,B1_ResSAGE_2L,41.43% ± 10.83%,42.21%,0.1057 ± 0.0445,0.1053,0.6827 ± 0.0686,0.6758
+Exp B: Architecture,B2_ResSAGE_3L,39.37% ± 10.84%,40.60%,0.0993 ± 0.0413,0.0966,0.6694 ± 0.0710,0.6661
+Exp B: Architecture,B3_ResSAGE_3L_128d,40.35% ± 10.14%,41.21%,0.1000 ± 0.0398,0.0998,0.6759 ± 0.0756,0.6699
+Exp B: Architecture,B4_JKResSAGE_3L,40.93% ± 10.45%,40.76%,0.1004 ± 0.0418,0.0983,0.6735 ± 0.0669,0.6598
+Exp C: Aggregation,aggr_mean,42.21% ± 12.30%,42.90%,0.1083 ± 0.0448,0.1053,0.6873 ± 0.0770,0.6804
+Exp C: Aggregation,aggr_max,41.22% ± 11.41%,42.29%,0.1052 ± 0.0420,0.1038,0.6801 ± 0.0778,0.6752
+Exp C: Aggregation,aggr_sum,40.18% ± 11.45%,41.36%,0.1087 ± 0.0450,0.1119,0.6745 ± 0.0748,0.6684
+Exp D: Loss Objective,D0_BCE_PosWeight,42.21% ± 12.30%,42.90%,0.1083 ± 0.0448,0.1053,0.6873 ± 0.0770,0.6804
+Exp D: Loss Objective,D1_BCE_DampedWeight,40.38% ± 10.50%,40.90%,0.0992 ± 0.0382,0.0965,0.6766 ± 0.0665,0.6706
+Exp D: Loss Objective,D2_FocalLoss_g1,39.83% ± 10.75%,40.16%,0.0983 ± 0.0381,0.0955,0.6756 ± 0.0649,0.6686
+Exp D: Loss Objective,D3_FocalLoss_g2,39.76% ± 11.19%,40.69%,0.0993 ± 0.0391,0.0972,0.6745 ± 0.0679,0.6636
+Exp D: Loss Objective,D4_PU_MarginRanking,40.25% ± 10.43%,41.46%,0.0994 ± 0.0364,0.0986,0.6774 ± 0.0701,0.6715
+Final Winning Model,Improved GraphSAGE (Feat + Inner-Val LOZO),42.65% ± 12.73%,43.07%,0.1056 ± 0.0408,0.1032,0.6892 ± 0.0734,0.6844
