@@ -236,6 +236,22 @@ def main():
     y_all = bbmp_nodes['label'].values
     pooled = compute_metrics(y_all, oof_predictions)
 
+    oof_df = pd.DataFrame({
+        'node_idx': bbmp_nodes['node_idx'].values,
+        'orig_id': bbmp_nodes['orig_id'].values,
+        'ward_id': bbmp_nodes['ward_id'].values,
+        'zone': bbmp_nodes['zone'].values,
+        'lat': bbmp_nodes['lat'].values,
+        'lon': bbmp_nodes['lon'].values,
+        'is_drain': bbmp_nodes['orig_id'].str.startswith('drain:').astype(int).values,
+        'label': y_all,
+        's1_prob': oof_predictions,
+    })
+    oof_df['s1_rank_pctl'] = oof_df['s1_prob'].rank(pct=True) * 100.0
+    oof_csv = os.path.join(RESULTS_DIR, 'oof_node_predictions.csv')
+    oof_df.to_csv(oof_csv, index=False)
+    print(f"\nSaved {len(oof_df):,} LOZO OOF node predictions to {oof_csv}")
+
     print("\n" + "=" * 80)
     print("FINAL IMPROVED GRAPHSAGE BENCHMARK COMPARISON")
     print("=" * 80)

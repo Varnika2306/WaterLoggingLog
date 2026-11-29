@@ -1,14 +1,14 @@
 lead_days,alert,hits,floods,false_alarm_hotspot_days,false_alarms_per_hotspot_month
-0,drain-graph red,7,12,435,1.34
-0,drain-graph red+amber,9,12,721,2.23
+0,drain-graph red,8,12,654,2.02
+0,drain-graph red+amber,9,12,1092,3.37
 0,city-wide 40 mm/h rule,0,12,243,0.75
-1,drain-graph red,3,12,283,0.87
-1,drain-graph red+amber,4,12,466,1.44
+1,drain-graph red,3,12,418,1.29
+1,drain-graph red+amber,5,12,669,2.06
 1,city-wide 40 mm/h rule,3,12,167,0.52
-2,drain-graph red,5,12,371,1.15
-2,drain-graph red+amber,7,12,534,1.65
+2,drain-graph red,6,12,515,1.59
+2,drain-graph red+amber,7,12,767,2.37
 2,city-wide 40 mm/h rule,5,12,268,0.83
-3,drain-graph red,3,12,319,0.98
-3,drain-graph red+amber,5,12,521,1.61
+3,drain-graph red,3,12,436,1.35
+3,drain-graph red+amber,5,12,726,2.24
 3,city-wide 40 mm/h rule,0,12,95,0.29
-0,"drain-graph red, any of last 3 runs",10,12,782,2.41
+0,"drain-graph red, any of last 3 runs",11,12,1170,3.61

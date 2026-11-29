@@ -1,11 +1,15 @@
 .venv/
+venv/
 __pycache__/
 data/raw/
 data/processed/
 data/graph/
 export/
 cache/
+combined_models/cache/
 .claude/
 .DS_Store
 training/checkpoints/
 training/sage_improvements/checkpoints/
+training/sage_improvements/checkpoints_pu_improved/
+training/sage_improvements/results/oof_node_predictions_pu_improved.csv

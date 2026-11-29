@@ -134,6 +134,44 @@ def assess(q: Query):
     }
 
 
+@app.get("/api/ml_replay")
+def ml_replay():
+    """Serve validated Stage 2 (leak-free Model E) + Stage 1 (Improved GraphSAGE) replay for 19 May 2025."""
+    out_dir = config.ROOT / "combined_models" / "outputs"
+    rep_csv = out_dir / "ml_replay_2025_05_19.csv"
+    if not rep_csv.exists():
+        raise HTTPException(404, "ML replay output not found; run combined_models/exp_baselines_leakfree.py")
+    df = pd.read_csv(rep_csv)
+    node_metrics_path = out_dir / "node_level_metrics.json"
+    node_metrics = json.loads(node_metrics_path.read_text()) if node_metrics_path.exists() else {}
+
+    def level(p):
+        return "high" if p >= 0.15 else ("medium" if p >= 0.05 else "low")
+
+    wards = [{
+        "ward": r.ward,
+        "zone": r.zone,
+        "prob_stage2": round(float(r.prob_stage2), 4),
+        "risk_level": level(float(r.prob_stage2)),
+        "rain_mm": round(float(r.rain), 1),
+        "rain_3d_mm": round(float(r.rain_3d), 1),
+        "actual_complaint": int(r.y),
+    } for r in df.itertuples()]
+
+    return {
+        "date": "2025-05-19",
+        "model": "Stage 2 LightGBM Model E (leak-free) + Stage 1 Improved GraphSAGE",
+        "summary": {
+            "n_wards": len(wards),
+            "high_risk_wards": sum(w["risk_level"] == "high" for w in wards),
+            "medium_risk_wards": sum(w["risk_level"] == "medium" for w in wards),
+            "actual_flood_wards": sum(w["actual_complaint"] for w in wards),
+            "city_street_day_auc_combined": round(node_metrics.get("city_street_day_auc_combined", 0.0), 3),
+        },
+        "wards": wards,
+    }
+
+
 @app.get("/")
 def index():
     return FileResponse(WEB / "index.html")
