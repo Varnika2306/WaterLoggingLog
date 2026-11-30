@@ -1,0 +1,1 @@
+[{"model":"B. A + rain history (lags 1-7, 14\/30d totals)","auc":0.807258118,"avg_precision":0.1081118151,"recall_at_5pct_far":0.326585695,"precision_at_5pct_far":0.1225937183,"within_day_auc":0.722743241,"n_features":32,"val_ap_best":0.0545267223}]

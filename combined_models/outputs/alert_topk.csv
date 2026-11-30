@@ -1,0 +1,7 @@
+model,k,caught,of,recall
+E baseline,5,252,2223,0.113
+E baseline,10,439,2223,0.197
+E baseline,20,743,2223,0.334
+Final,5,258,2223,0.116
+Final,10,448,2223,0.202
+Final,20,734,2223,0.33

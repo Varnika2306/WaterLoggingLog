@@ -1,0 +1,1 @@
+[{"model":"C. B + richer terrain\/drain (Stage-1-style)","auc":0.806708384,"avg_precision":0.1091965676,"recall_at_5pct_far":0.3238866397,"precision_at_5pct_far":0.121703854,"within_day_auc":0.7239482863,"n_features":45,"val_ap_best":0.0521955246}]

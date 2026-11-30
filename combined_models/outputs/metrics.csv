@@ -1,0 +1,6 @@
+model,auc,avg_precision,recall_at_5pct_far,precision_at_5pct_far,within_day_auc,n_features
+A. repo best (stage2 baseline features),0.808,0.106,0.331,0.124,0.722,17
+"B. A + rain history (lags 1-7, 14/30d totals)",0.807,0.108,0.327,0.123,0.723,32
+C. B + richer terrain/drain (Stage-1-style),0.807,0.109,0.324,0.122,0.724,45
+D. C + ward complaint history (past only),0.82,0.121,0.339,0.127,0.74,54
+E. D + neighbour wards + city-wide previous day,0.832,0.148,0.395,0.145,0.743,59

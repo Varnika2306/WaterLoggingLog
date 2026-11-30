@@ -1,0 +1,33 @@
+zone,model,flood_days,auc,avg_precision
+Bommanahalli,Stage 1 alone,312,0.441,0.032
+Bommanahalli,Stage 2 alone,312,0.792,0.151
+Bommanahalli,Blend,312,0.792,0.151
+Bommanahalli,Stacked,312,0.786,0.148
+Dasarahalli,Stage 1 alone,49,0.628,0.018
+Dasarahalli,Stage 2 alone,49,0.822,0.094
+Dasarahalli,Blend,49,0.822,0.094
+Dasarahalli,Stacked,49,0.83,0.112
+East,Stage 1 alone,401,0.599,0.022
+East,Stage 2 alone,401,0.811,0.11
+East,Blend,401,0.811,0.11
+East,Stacked,401,0.814,0.103
+Mahadevapura,Stage 1 alone,448,0.493,0.05
+Mahadevapura,Stage 2 alone,448,0.791,0.219
+Mahadevapura,Blend,448,0.791,0.219
+Mahadevapura,Stacked,448,0.786,0.218
+Rajarajeshwari Nagar,Stage 1 alone,241,0.481,0.032
+Rajarajeshwari Nagar,Stage 2 alone,241,0.788,0.122
+Rajarajeshwari Nagar,Blend,241,0.788,0.122
+Rajarajeshwari Nagar,Stacked,241,0.789,0.122
+South,Stage 1 alone,300,0.483,0.014
+South,Stage 2 alone,300,0.794,0.08
+South,Blend,300,0.794,0.08
+South,Stacked,300,0.794,0.073
+West,Stage 1 alone,197,0.493,0.008
+West,Stage 2 alone,197,0.804,0.069
+West,Blend,197,0.804,0.069
+West,Stacked,197,0.805,0.068
+Yelahanka,Stage 1 alone,275,0.405,0.038
+Yelahanka,Stage 2 alone,275,0.816,0.238
+Yelahanka,Blend,275,0.816,0.238
+Yelahanka,Stacked,275,0.813,0.23

@@ -1,11 +1,8 @@
-# Waterlogging Early-Warning for Bengaluru Flood Hotspots
+# Waterlogging Risk Modeling & Prototype Routing for Bengaluru
 
-EL Phase-I, SDG 9, RVCE. This repo holds the **terrain layer** (methodology step 2), the **drain graph**
-with blockage what-ifs (step 3), a placeholder **risk model** (step 4 physics), and a **dashboard with
-flood-aware rerouting**. It also holds the **real flood labels** and two **baseline ML models** trained on them.
+EL Phase-I/II, SDG 9, RVCE. This repo holds a **retrospective two-stage flood-risk modeling pipeline** trained on real OpenCity BBMP/KSRSAC records (Stage 1 GraphSAGE terrain-susceptibility map + Stage 2 LightGBM ward-day complaint model in `combined_models/`), alongside a **prototype hydraulic drain-graph dashboard with flood-aware routing** (`server.py`, `web/`).
 
-**Start with [docs/final_plan.md](docs/final_plan.md):** what is done, what to build next, and the schedule.
-[docs/plan.md](docs/plan.md) has the field-visit protocol.
+**Start with [docs/final_plan.md](docs/final_plan.md)** and [combined_models/README.md](combined_models/README.md) for the latest verified results and honest limits. [docs/plan.md](docs/plan.md) has the field-visit protocol.
 
 ## Run it
 
@@ -22,17 +19,19 @@ python -m venv .venv
 .venv\Scripts\python server.py
 ```
 
-`run_stage1.py` and `run_stage2.py` train the baseline models on the real labels in `data/opencity`
-(399 BBMP flood points, 8,274 dated flood complaints) and the rain history in `data/rain`. They need only
-`run_terrain.py` to have run first, and no internet. Stage 1 asks where it floods (AUC 0.68 with terrain
-alone, zones held out). Stage 2 asks which ward reports flooding on which day (AUC 0.73 for rain alone,
-0.80 with ward features, tested on 2024–25). Results go to `outputs/stage1_metrics.csv` and
-`outputs/stage2_metrics.csv`. The GNN models are the next step and are not built yet.
+`run_stage1.py` and `run_stage2.py` train the initial tabular baselines on the real labels in `data/opencity`
+(399 BBMP flood points, 8,274 dated flood complaints) and the rain history in `data/rain`.
+The full **Stage 1 Improved GraphSAGE** (`training/sage_improvements/train_final_improved_sage.py`) reaches
+**0.6891 macro ROC-AUC** (`0.6844` pooled) and **43.09% pooled top-20% capture** under 8-fold Leave-One-Zone-Out
+validation. The **Stage 2 & Combined pipeline** (`venv\Scripts\python.exe combined_models\run_all.py`) reaches
+**0.8302 AUC** leak-free (`0.8323` full, `0.1481` AP, `0.7434` within-day AUC) on the 18-month test set
+(Jan 2024–Jun 2025), and **0.703 city-wide street-day AUC** when combining Stage 2 × Stage 1 share (beating
+Stage 1 alone at `0.678` and Stage 2 alone at `0.616`).
 
 `server.py` starts the **web dashboard** at http://localhost:8000. It's a FastAPI JSON API (`/api/meta`,
-`/api/assess`, `/api/drains`) over the same pipeline, plus a hand-built Leaflet frontend in `web/`
-(OpenStreetMap tiles, light and dark themes, phone layout). The older Streamlit version still works with
-`.venv\Scripts\streamlit run app.py`.
+`/api/assess`, `/api/drains`, plus `/api/ml_replay` serving the validated 19 May 2025 ML ward replay)
+with a Leaflet frontend in `web/`. Note that `/api/assess` uses the hydraulic `DrainModel` prototype
+(placeholder capacities), while `/api/ml_replay` and `combined_models/` hold the trained ML models.
 
 `run_backtest.py` scores the methods on 2022–2025 hotspot-days against 24 news-documented flood days
 (`data/events/flood_events.csv`). `run_leadtime.py` repeats the test on forecasts issued 0–3 days ahead

@@ -1,0 +1,1 @@
+[{"model":"E. D + neighbour wards + city-wide previous day","auc":0.8323445629,"avg_precision":0.1481374555,"recall_at_5pct_far":0.3954116059,"precision_at_5pct_far":0.144691358,"within_day_auc":0.7427497896,"n_features":59,"val_ap_best":0.0789441904}]

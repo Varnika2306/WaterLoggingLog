@@ -52,6 +52,8 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).addTo(map);
 
+const drainRenderer = L.canvas({ padding: 0.5 });
+
 const layers = {
   drains: L.layerGroup(),
   zones: L.layerGroup().addTo(map),
@@ -61,6 +63,7 @@ const layers = {
   endpoints: L.layerGroup().addTo(map),
 };
 let drainsLoaded = false;
+let drainsLoading = false;
 const markers = {};
 
 $("theme").addEventListener("click", () => {
@@ -155,7 +158,16 @@ $("swap").addEventListener("click", () => {
 document.querySelectorAll("[data-layer]").forEach((cb) =>
   cb.addEventListener("change", async () => {
     const layer = layers[cb.dataset.layer];
-    if (cb.dataset.layer === "drains" && cb.checked && !drainsLoaded) await loadDrains();
+    if (cb.dataset.layer === "drains" && cb.checked && !drainsLoaded) {
+      if (drainsLoading) return;
+      cb.disabled = true;
+      const ok = await loadDrains();
+      cb.disabled = false;
+      if (!ok) {
+        cb.checked = false;
+        return;
+      }
+    }
     cb.checked ? layer.addTo(map) : map.removeLayer(layer);
   }),
 );
@@ -184,13 +196,34 @@ function progress(on) {
 
 // ---------------- data ----------------
 async function loadDrains() {
-  const gj = await (await fetch("/api/drains")).json();
-  L.geoJSON(gj, {
-    style: (f) => ({ color: css("--accent"), weight: 0.8 + Math.min(f.properties.area_km2, 60) / 14, opacity: 0.55 }),
-    onEachFeature: (f, l) =>
-      l.bindTooltip(`Upstream ${f.properties.area_km2.toFixed(1)} km²${f.properties.culverts ? "<br>Crosses: " + esc(f.properties.culverts) : ""}`, { sticky: true }),
-  }).addTo(layers.drains);
-  drainsLoaded = true;
+  drainsLoading = true;
+  progress(true);
+  try {
+    const r = await fetch("/api/drains");
+    if (!r.ok) throw new Error(r.statusText);
+    const gj = await r.json();
+    L.geoJSON(gj, {
+      renderer: drainRenderer,
+      style: (f) => ({
+        color: css("--accent"),
+        weight: 1 + Math.min(Number(f.properties?.area_km2 || 0), 60) / 16,
+        opacity: 0.6,
+      }),
+      onEachFeature: (f, l) => {
+        const area = Number(f.properties?.area_km2 || 0).toFixed(1);
+        const culv = f.properties?.culverts ? `<br>Crosses: ${esc(f.properties.culverts)}` : "";
+        l.bindTooltip(`Upstream ${area} km²${culv}`, { sticky: true });
+      },
+    }).addTo(layers.drains);
+    drainsLoaded = true;
+    return true;
+  } catch (e) {
+    toast("Could not load drain network.");
+    return false;
+  } finally {
+    drainsLoading = false;
+    progress(false);
+  }
 }
 
 async function init() {
