@@ -1,0 +1,1 @@
+{"B. A + rain history (lags 1-7, 14/30d totals)": {"num_leaves": 7, "learning_rate": 0.08, "n_estimators": 300, "reg_lambda": 1, "min_child_samples": 100}}

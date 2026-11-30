@@ -1,0 +1,17 @@
+{
+ "flood_day": "2025-05-19",
+ "dry_day": "2024-01-01",
+ "stage2_light_test_auc": 0.831,
+ "pairs": 119,
+ "pairs_where_route_changes": 88,
+ "median_extra_minutes_all": 0.2,
+ "median_extra_pct_all": 1.7,
+ "median_extra_pct_changed": 2.4,
+ "mean_high_risk_km_fast": 0.7,
+ "mean_high_risk_km_safe": 0.5,
+ "mean_official_flood_pts_near_fast": 2.79,
+ "mean_official_flood_pts_near_safe": 2.5,
+ "share_pairs_fewer_flood_pts": 0.26,
+ "share_pairs_more_flood_pts": 0.16,
+ "dry_day_pairs_where_route_changes_of_60": 2
+}

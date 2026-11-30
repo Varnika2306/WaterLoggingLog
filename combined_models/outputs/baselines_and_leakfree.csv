@@ -1,0 +1,6 @@
+model,auc,avg_precision,recall_at_5pct_far,precision_at_5pct_far,within_day_auc,n_features
+Baseline: Month climatology,0.6673,0.0342,0.0,,0.5,1
+Baseline: Ward historical rate (usual suspects),0.7163,0.054,0.1876,0.0778,0.7212,1
+Baseline: Persistence only (prev-day complaints),0.7254,0.096,0.2672,0.1068,0.5963,3
+Model E (leak-free: no static flood-point snapshot),0.8302,0.1481,0.381,0.1402,0.7434,53
+Model E (full),0.8323,0.1481,0.3954,0.1447,0.7427,59

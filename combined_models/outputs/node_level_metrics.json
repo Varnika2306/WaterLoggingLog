@@ -1,0 +1,16 @@
+{
+ "within_ward_auc_mean": 0.6536032937661084,
+ "within_ward_auc_median": 0.6830896427321465,
+ "top20_capture_mean": 0.14126848966936068,
+ "node_day_auc_mean": 0.6740674931468184,
+ "node_day_auc_median": 0.6903703703703703,
+ "n_flood_ward_days": 1991,
+ "city_street_day_n_days": 134,
+ "city_street_day_auc_s1_only": 0.6782747640877388,
+ "city_street_day_auc_s2_only": 0.6155755610591779,
+ "city_street_day_auc_combined": 0.7026297979568911,
+ "city_street_day_top5_s1_only": 0.12485381255844101,
+ "city_street_day_top5_s2_only": 0.11334966415843413,
+ "city_street_day_top5_combined": 0.1556158140986492,
+ "label_rule": "node within 150 m of an official flood point"
+}

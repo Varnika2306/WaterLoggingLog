@@ -1,0 +1,17 @@
+zone,model,flood_days,auc,avg_precision
+Bommanahalli,E baseline,312,0.792,0.1513
+Bommanahalli,Final,312,0.787,0.1533
+Dasarahalli,E baseline,49,0.822,0.0945
+Dasarahalli,Final,49,0.818,0.0801
+East,E baseline,401,0.811,0.1103
+East,Final,401,0.806,0.111
+Mahadevapura,E baseline,448,0.791,0.2194
+Mahadevapura,Final,448,0.791,0.2178
+Rajarajeshwari Nagar,E baseline,241,0.788,0.1224
+Rajarajeshwari Nagar,Final,241,0.79,0.1335
+South,E baseline,300,0.794,0.0797
+South,Final,300,0.792,0.0892
+West,E baseline,197,0.804,0.0694
+West,Final,197,0.802,0.0718
+Yelahanka,E baseline,275,0.816,0.238
+Yelahanka,Final,275,0.818,0.2454

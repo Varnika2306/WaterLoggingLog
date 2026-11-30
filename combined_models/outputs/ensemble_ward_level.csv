@@ -1,0 +1,4 @@
+measure,value
+spearman_stage1_vs_ward_flood_days,0.1584
+p_value,0.0258
+spearman_stage2_vs_ward_flood_days,0.8698

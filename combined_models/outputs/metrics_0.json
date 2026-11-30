@@ -1,0 +1,1 @@
+[{"model":"A. repo best (stage2 baseline features)","auc":0.8081949447,"avg_precision":0.1058466366,"recall_at_5pct_far":0.330634278,"precision_at_5pct_far":0.1239460371,"within_day_auc":0.7215903704,"n_features":17,"val_ap_best":0.0561070195}]

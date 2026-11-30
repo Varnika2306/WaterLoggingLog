@@ -1,0 +1,1 @@
+[{"model":"D. C + ward complaint history (past only)","auc":0.8199570298,"avg_precision":0.1213397036,"recall_at_5pct_far":0.3391812865,"precision_at_5pct_far":0.1267226891,"within_day_auc":0.7404634776,"n_features":54,"val_ap_best":0.0613373905}]

@@ -1,0 +1,18 @@
+{
+ "stacked_minus_stage2_auc": [
+  -0.0019,
+  -0.0003,
+  0.0013
+ ],
+ "stacked_minus_stage2_ap": [
+  -0.0078,
+  -0.004,
+  0.0016
+ ],
+ "blend_minus_stage2_auc": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "blend_weight_stage2": 1.0
+}
