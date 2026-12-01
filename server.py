@@ -6,6 +6,7 @@ import json
 import time
 from typing import Optional
 
+import geopandas as gpd
 import pandas as pd
 import uvicorn
 from fastapi import FastAPI, HTTPException
@@ -26,6 +27,7 @@ model = DrainModel()
 router = Router()
 culverts = {f"{u}-{v}": (u, v, label) for (u, v), label in model.culvert_options().items()}
 _forecast = {"at": 0.0, "data": None}
+_wards_geojson = None
 
 app = FastAPI(title="Bengaluru Waterlogging Early-Warning")
 
@@ -132,6 +134,22 @@ def assess(q: Query):
         "clear_first": [] if cf.empty else cf.drop(columns="segment").to_dict("records"),
         "forecast": forecast_info,
     }
+
+
+@app.get("/api/wards")
+def wards_geojson():
+    """Return 198 BBMP ward polygons as GeoJSON for the ML Replay layer."""
+    global _wards_geojson
+    if _wards_geojson is None:
+        kml = config.ROOT / "data" / "opencity" / "wards_2015.kml"
+        if not kml.exists():
+            raise HTTPException(404, "wards_2015.kml not found")
+        w = gpd.read_file(kml)[["Ward_Name", "Zone", "geometry"]].rename(
+            columns={"Ward_Name": "ward", "Zone": "zone"}
+        ).to_crs("EPSG:4326")
+        w["geometry"] = w.geometry.simplify(0.0002, preserve_topology=True)
+        _wards_geojson = json.loads(w.to_json())
+    return _wards_geojson
 
 
 @app.get("/api/ml_replay")

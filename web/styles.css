@@ -407,6 +407,21 @@ select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); o
 .prio .s { grid-column: 2 / 4; font-size: 11px; color: var(--muted); }
 .prio .gain { font-weight: 700; font-size: 12px; color: var(--green); white-space: nowrap; }
 
+.ml-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.ml-summary > div {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px;
+}
+.ml-summary b { display: block; font-size: 16px; font-weight: 700; line-height: 1.15; }
+.ml-summary small { font-size: 10px; color: var(--muted); }
+
 /* ---------- legend, progress, toast ---------- */
 .lg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
 .lg-dot.red { background: var(--red); }

@@ -56,6 +56,7 @@ const drainRenderer = L.canvas({ padding: 0.5 });
 
 const layers = {
   drains: L.layerGroup(),
+  mlWards: L.layerGroup(),
   zones: L.layerGroup().addTo(map),
   routes: L.layerGroup().addTo(map),
   blocked: L.layerGroup().addTo(map),
@@ -64,6 +65,10 @@ const layers = {
 };
 let drainsLoaded = false;
 let drainsLoading = false;
+let mlLoaded = false;
+let mlLoading = false;
+let mlData = null;
+const wardLayers = {};
 const markers = {};
 
 $("theme").addEventListener("click", () => {
@@ -163,10 +168,14 @@ document.querySelectorAll("[data-layer]").forEach((cb) =>
       cb.disabled = true;
       const ok = await loadDrains();
       cb.disabled = false;
-      if (!ok) {
-        cb.checked = false;
-        return;
-      }
+      if (!ok) { cb.checked = false; return; }
+    }
+    if (cb.dataset.layer === "mlWards" && cb.checked && !mlLoaded) {
+      if (mlLoading) return;
+      cb.disabled = true;
+      const ok = await loadMlReplay();
+      cb.disabled = false;
+      if (!ok) { cb.checked = false; return; }
     }
     cb.checked ? layer.addTo(map) : map.removeLayer(layer);
   }),
@@ -175,9 +184,17 @@ document.querySelectorAll("[data-layer]").forEach((cb) =>
 document.querySelectorAll(".tabs button").forEach((b) =>
   b.addEventListener("click", () => showTab(b.dataset.tab)),
 );
-function showTab(name) {
+async function showTab(name) {
   document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-selected", x.dataset.tab === name));
-  ["route", "hotspots", "priorities"].forEach((t) => ($(`tab-${t}`).hidden = t !== name));
+  ["route", "hotspots", "priorities", "ml"].forEach((t) => ($(`tab-${t}`).hidden = t !== name));
+  if (name === "ml") {
+    const cb = document.querySelector('[data-layer="mlWards"]');
+    if (!mlLoaded && !mlLoading) await loadMlReplay();
+    if (mlLoaded && cb && !cb.checked) {
+      cb.checked = true;
+      layers.mlWards.addTo(map);
+    }
+  }
 }
 
 function toast(msg) {
@@ -224,6 +241,88 @@ async function loadDrains() {
     drainsLoading = false;
     progress(false);
   }
+}
+
+async function loadMlReplay() {
+  mlLoading = true;
+  progress(true);
+  try {
+    const [repRes, wardRes] = await Promise.all([fetch("/api/ml_replay"), fetch("/api/wards")]);
+    if (!repRes.ok || !wardRes.ok) throw new Error("ML replay fetch failed");
+    mlData = await repRes.json();
+    const wardsGj = await wardRes.json();
+    const byWard = Object.fromEntries(mlData.wards.map((w) => [w.ward, w]));
+    const colorMap = { high: css("--red"), medium: css("--amber"), low: css("--green") };
+
+    layers.mlWards.clearLayers();
+    L.geoJSON(wardsGj, {
+      style: (f) => {
+        const w = byWard[f.properties.ward];
+        const c = w ? colorMap[w.risk_level] : css("--muted");
+        return { color: c, weight: 1, opacity: 0.75, fillColor: c, fillOpacity: w?.risk_level === "high" ? 0.28 : 0.14 };
+      },
+      onEachFeature: (f, l) => {
+        const w = byWard[f.properties.ward];
+        if (w) {
+          wardLayers[w.ward] = l;
+          l.bindTooltip(
+            `<b>${esc(w.ward)}</b> (${esc(w.zone)})<br>Stage 2 risk: <b>${(w.prob_stage2 * 100).toFixed(1)}%</b> (${w.risk_level})<br>Rain 3d: ${w.rain_3d_mm} mm · Actual complaint: ${w.actual_complaint ? "Yes" : "No"}`,
+            { sticky: true },
+          );
+        }
+      },
+    }).addTo(layers.mlWards);
+
+    renderMlTab(mlData);
+    mlLoaded = true;
+    return true;
+  } catch (e) {
+    toast("Could not load ML Replay data.");
+    return false;
+  } finally {
+    mlLoading = false;
+    progress(false);
+  }
+}
+
+function renderMlTab(d) {
+  const s = d.summary;
+  const rows = d.wards.slice(0, 60).map((w, i) => {
+    const c = w.risk_level === "high" ? "var(--red)" : (w.risk_level === "medium" ? "var(--amber)" : "var(--green)");
+    return `<div class="hs ml-ward" data-ward="${esc(w.ward)}" role="button" tabindex="0">
+      <span class="sdot" style="background:${c}"></span>
+      <span class="name">${i + 1}. ${esc(w.ward)}</span>
+      <span class="nums"><b>${(w.prob_stage2 * 100).toFixed(1)}%</b></span>
+      <span></span>
+      <div class="tags">
+        <span class="tag">${esc(w.zone)}</span>
+        <span class="tag">3d rain ${w.rain_3d_mm} mm</span>
+        ${w.actual_complaint ? '<span class="tag watch">Reported</span>' : ""}
+      </div>
+    </div>`;
+  }).join("");
+
+  $("tab-ml").innerHTML = `
+    <p class="list-note">Validated storm replay (<b>${esc(d.date)}</b>): leak-free Stage 2 LightGBM + Stage 1 GraphSAGE.</p>
+    <div class="ml-summary">
+      <div><b>${s.high_risk_wards}</b><small>High-risk wards</small></div>
+      <div><b>${s.actual_flood_wards}</b><small>Reported wards</small></div>
+      <div><b>${s.city_street_day_auc_combined}</b><small>Street-day AUC</small></div>
+    </div>
+    <p class="list-note">Top 60 wards by Stage 2 probability. Click a ward to zoom on map.</p>
+    ${rows}`;
+
+  $("tab-ml").querySelectorAll(".ml-ward").forEach((el) => {
+    const go = () => {
+      const layer = wardLayers[el.dataset.ward];
+      if (layer) {
+        map.fitBounds(layer.getBounds(), { padding: [60, 60], maxZoom: 14 });
+        layer.openTooltip();
+      }
+    };
+    el.addEventListener("click", go);
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
 }
 
 async function init() {

@@ -119,6 +119,7 @@
         <label class="toggle"><input type="checkbox" data-layer="zones" checked><span class="switch"></span><span>Flood zones</span></label>
         <label class="toggle"><input type="checkbox" data-layer="routes" checked><span class="switch"></span><span>Routes</span></label>
         <label class="toggle"><input type="checkbox" data-layer="drains"><span class="switch"></span><span>Drain network</span></label>
+        <label class="toggle"><input type="checkbox" data-layer="mlWards"><span class="switch"></span><span>ML ward risk (19 May 2025)</span></label>
       </section>
 
       <p class="footnote">Drain capacities are placeholder values until field measurements replace them.
@@ -131,11 +132,13 @@
       <button role="tab" data-tab="route" aria-selected="true">Route</button>
       <button role="tab" data-tab="hotspots" aria-selected="false">Hotspots</button>
       <button role="tab" data-tab="priorities" aria-selected="false">Clear first</button>
+      <button role="tab" data-tab="ml" aria-selected="false">ML Replay</button>
     </div>
     <div class="scroll">
       <div id="tab-route" class="tab"></div>
       <div id="tab-hotspots" class="tab" hidden></div>
       <div id="tab-priorities" class="tab" hidden></div>
+      <div id="tab-ml" class="tab" hidden></div>
     </div>
   </aside>
 
