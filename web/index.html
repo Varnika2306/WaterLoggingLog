@@ -68,6 +68,14 @@
         </div>
 
         <div id="live-controls" hidden>
+          <div class="field">
+            <span class="field-head">Hotspot risk from</span>
+            <div class="chips" id="risk-source" role="radiogroup" aria-label="Hotspot risk from">
+              <button data-source="physics" role="radio" aria-checked="true">Drain physics</button>
+              <button data-source="ml" role="radio" aria-checked="false">ML model</button>
+            </div>
+            <p class="hint" id="risk-note"></p>
+          </div>
           <div class="forecast">
             <div class="forecast-head">
               <span id="fc-title">Fetching forecast…</span>

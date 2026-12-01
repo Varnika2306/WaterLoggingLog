@@ -3,11 +3,14 @@
     .venv\\Scripts\\python server.py      -> http://localhost:8000
 """
 import json
+import sys
 import time
 from typing import Optional
 
 import geopandas as gpd
+import lightgbm as lgb
 import pandas as pd
+import requests
 import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -19,6 +22,9 @@ import config
 from pipeline import rain as rainfeed
 from pipeline.risk import DrainModel, rule_baseline
 from pipeline.routing import PLACES, Router
+
+sys.path.append(str(config.ROOT / "combined_models"))
+import live_features  # noqa: E402  same feature code as combined_models/live_model.py
 
 WEB = config.ROOT / "web"
 OUTLOOK_DAYS = (1, 2, 3)
@@ -45,8 +51,67 @@ def live_forecast():
     return _forecast["data"], _forecast["at"]
 
 
+# ---------------- live ML model (combined_models/live_model.py) ----------------
+LIVE_DIR = config.ROOT / "combined_models" / "models"
+LIVE_URL = "https://api.open-meteo.com/v1/forecast"
+LIVE_DAYS = 4                                   # today + 3 days ahead
+DAY_LABELS = ["Today", "Tomorrow", "In 2 days", "In 3 days"]
+ML_STATUS = {"high": "red", "medium": "amber", "low": "green"}
+_live = {"at": 0.0, "rows": None}
+
+
+def live_model():
+    if "bst" not in _live:
+        if not (LIVE_DIR / "live_model.txt").exists():
+            raise HTTPException(404, "live model not found; run combined_models/live_model.py")
+        _live["bst"] = lgb.Booster(model_file=str(LIVE_DIR / "live_model.txt"))
+        _live["meta"] = json.loads((LIVE_DIR / "live_model.json").read_text())
+        _live["static"] = pd.read_csv(LIVE_DIR / "live_ward_static.csv")
+    return _live["bst"], _live["meta"], _live["static"]
+
+
+def live_hourly(cells):
+    """Hourly rain and soil moisture per 0.1 degree cell: the last 31 days and the next 4 (Open-Meteo)."""
+    params = {"latitude": ",".join(c.split("_")[0] for c in cells), "longitude": ",".join(c.split("_")[1] for c in cells),
+              "hourly": "precipitation,soil_moisture_0_to_7cm", "past_days": live_features.HISTORY_DAYS,
+              "forecast_days": LIVE_DAYS, "timezone": "Asia/Kolkata"}
+    r = requests.get(LIVE_URL, params=params, timeout=60)
+    r.raise_for_status()
+    data = r.json()
+    return pd.concat(pd.DataFrame({"time": loc["hourly"]["time"], "cell": c, "mm": loc["hourly"]["precipitation"],
+                                   "sm": loc["hourly"]["soil_moisture_0_to_7cm"]})
+                     for c, loc in zip(cells, data if isinstance(data, list) else [data]))
+
+
+def ml_live_rows():
+    """Every ward scored for today and the next 3 days. Refreshed with the forecast every 30 minutes."""
+    if _live["rows"] is None or time.time() - _live["at"] > FORECAST_TTL_S:
+        bst, meta, static = live_model()
+        today = pd.Timestamp.now(tz="Asia/Kolkata").normalize().tz_localize(None)
+        dates = [today + pd.Timedelta(days=k) for k in range(LIVE_DAYS)]
+        rows = live_features.live_rows(live_hourly(sorted(static.cell.unique())), static, dates)
+        rows["prob"] = bst.predict(rows[live_features.FEATURES])
+        lv = meta["risk_levels"]
+        rows["level"] = live_features.risk_level(rows.prob.to_numpy(), lv["high"], lv["medium"], rows.rain_3d.to_numpy())
+        rows["day"] = (rows.date - today).dt.days
+        _live.update(rows=rows, at=time.time())
+    return _live["rows"], _live["at"]
+
+
+def hotspot_wards():
+    """Which BBMP ward each dashboard hotspot sits in (None if outside the 198 wards)."""
+    if "hs_ward" not in _live:
+        from pipeline import labels
+        hs = pd.read_csv(config.HOTSPOTS_CSV)
+        pts = gpd.GeoDataFrame(hs[["id"]], geometry=gpd.points_from_xy(hs.lon, hs.lat), crs="EPSG:4326")
+        j = gpd.sjoin(pts, labels.wards()[["ward", "geometry"]].to_crs("EPSG:4326"), predicate="within", how="left")
+        _live["hs_ward"] = {i: (w if isinstance(w, str) else None) for i, w in zip(j.id, j.ward)}
+    return _live["hs_ward"]
+
+
 class Query(BaseModel):
     mode: str = "scenario"            # "scenario" | "live"
+    risk_source: str = "physics"      # live mode only: "physics" thresholds or the "ml" ward model
     rain_today: float = 30
     rain_later: float = 0
     later_day: int = 2
@@ -110,6 +175,30 @@ def assess(q: Query):
 
     a = model.assess(rain, blockage)
     watch = model.watch_days(outlook, blockage)
+
+    # ML mode: each hotspot takes its ward's level from the live model (High = red, Medium = amber), and
+    # "watch" means its ward is High on one of the next 3 days. Hotspots outside the wards keep physics.
+    ml, ml_info = {}, None
+    if q.mode == "live" and q.risk_source == "ml":
+        try:
+            rows, fetched = ml_live_rows()
+        except HTTPException:
+            raise
+        except Exception as e:  # keep the demo alive without network
+            raise HTTPException(503, f"ML forecast unavailable: {e.__class__.__name__}")
+        by = {(r.day, r.ward): (r.level, float(r.prob)) for r in rows.itertuples()}
+        _, meta, _ = live_model()
+        base_rate = meta["n_train_positive"] / meta["n_train_rows"]
+        for hid, ward in hotspot_wards().items():
+            if ward and (0, ward) in by:
+                level, prob = by[(0, ward)]
+                ml[hid] = {"ward": ward, "level": level, "prob": round(prob, 4), "times_usual": round(prob / base_rate, 1)}
+                watch[hid] = [k for k in OUTLOOK_DAYS if by.get((k, ward), ("low",))[0] == "high"]
+        a = a.copy()
+        a["status"] = [ML_STATUS[ml[h]["level"]] if h in ml else str(s) for h, s in zip(a.id, a.status)]
+        ml_info = {"fetched_at": time.strftime("%H:%M", time.localtime(fetched)),
+                   "hotspots_in_wards": len(ml), "hotspots_total": len(a)}
+
     res = router.route(PLACES[q.origin], PLACES[q.dest], a)
     cf = model.clear_first(blockage, top=6)
 
@@ -117,7 +206,9 @@ def assess(q: Query):
         "id": h.id, "name": h.name, "lat": h.lat, "lon": h.lon, "kind": h.kind, "status": str(h.status),
         "rain": round(h.rain_mm_h, 1), "threshold": round(h.i_crit_mm_h, 1), "ratio": round(h.load_ratio, 2),
         "bottleneck": h.bottleneck_label, "capacity_source": h.capacity_source, "watch": watch[h.id],
+        "ml": ml.get(h.id),
     } for h in a.itertuples()]
+    order = (lambda h: -(h["ml"]["prob"] if h["ml"] else -1)) if ml else (lambda h: -h["ratio"])
 
     def route_json(r):
         return None if r is None else {"latlon": r["latlon"], "km": round(r["km"], 1),
@@ -125,7 +216,7 @@ def assess(q: Query):
 
     zones = json.loads(res["zones"].to_crs("EPSG:4326").to_json()) if res["zones"] is not None else None
     return {
-        "hotspots": sorted(hotspots, key=lambda h: -h["ratio"]),
+        "hotspots": sorted(hotspots, key=order),
         "counts": {s: sum(h["status"] == s for h in hotspots) for s in ("red", "amber", "green")},
         "watch_count": sum(bool(h["watch"]) for h in hotspots),
         "rule_alerts": int(sum(rule_baseline(h["rain"]) for h in hotspots)),
@@ -134,7 +225,39 @@ def assess(q: Query):
         "blocked_segment": blocked,
         "clear_first": [] if cf.empty else cf.drop(columns="segment").to_dict("records"),
         "forecast": forecast_info,
+        "ml": ml_info,
     }
+
+
+@app.get("/api/ml_live")
+def ml_live():
+    """Live ML forecast: every ward's flood-complaint risk for today and the next 3 days."""
+    try:
+        rows, fetched = ml_live_rows()
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(503, f"ML forecast unavailable: {e.__class__.__name__}")
+    _, meta, _ = live_model()
+    zones = rows.drop_duplicates("ward").set_index("ward").zone
+    days = []
+    for day, g in rows.groupby("day"):
+        g = g.sort_values("prob", ascending=False)
+        days.append({
+            "day": int(day), "label": DAY_LABELS[int(day)], "date": g.date.iloc[0].strftime("%Y-%m-%d"),
+            "summary": {"high_risk_wards": int((g.level == "high").sum()),
+                        "medium_risk_wards": int((g.level == "medium").sum()),
+                        "max_rain_mm": round(float(g.rain.max()), 1)},
+            "wards": [{"ward": r.ward, "zone": zones[r.ward], "prob_stage2": round(float(r.prob), 4),
+                       "risk_level": r.level, "rain_mm": round(float(r.rain), 1),
+                       "rain_3d_mm": round(float(r.rain_3d), 1), "actual_complaint": None} for r in g.itertuples()],
+        })
+    skill = [{"lead": int(m["rain_source"].split()[-1]), "auc": m["auc"], "high_recall": m["high_recall"],
+              "high_false_alarm": m["high_false_alarm"]}
+             for m in meta["test_metrics"] if str(m.get("rain_source", "")).startswith("forecast")]
+    return {"model": "Live LightGBM: forecast rain, season, ward terrain and ward flood history",
+            "fetched_at": time.strftime("%H:%M", time.localtime(fetched)),
+            "levels": meta["risk_levels"], "skill": skill, "days": days}
 
 
 @app.get("/api/wards")

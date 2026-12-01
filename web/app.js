@@ -9,6 +9,7 @@ const KIND = { underpass: "Underpass", junction: "Junction", low_lying: "Low-lyi
 
 const state = {
   mode: "scenario",
+  risk_source: "physics",
   rain_today: 30,
   rain_later: 0,
   later_day: 2,
@@ -144,6 +145,14 @@ document.querySelectorAll("#later-day button").forEach((b) =>
   }),
 );
 
+document.querySelectorAll("#risk-source button").forEach((b) =>
+  b.addEventListener("click", () => {
+    state.risk_source = b.dataset.source;
+    document.querySelectorAll("#risk-source button").forEach((x) => x.setAttribute("aria-checked", x === b));
+    schedule(0);
+  }),
+);
+
 $("bias").addEventListener("change", (e) => { state.correct_bias = e.target.checked; schedule(0); });
 $("culvert").addEventListener("change", (e) => {
   state.culvert = e.target.value;
@@ -274,24 +283,96 @@ async function loadMlReplay() {
   }
 }
 
-// Recolour the ward polygons and refresh the tab for one day's predictions.
-function showMlDay(d) {
-  mlData = d;
-  const byWard = Object.fromEntries(d.wards.map((w) => [w.ward, w]));
+// ---------------- ML tab: replay of past test days, or the live forecast ----------------
+let mlMode = "replay";
+let mlLive = null;
+let mlLiveDay = 0;
+const LEVEL_COLOR = { high: "var(--red)", medium: "var(--amber)", low: "var(--green)" };
+const pct = (p) => `${(p * 100).toFixed(1)}%`;
+
+// Recolour the ward polygons for one day's predictions.
+function paintWards(wards, live) {
+  const byWard = Object.fromEntries(wards.map((w) => [w.ward, w]));
   const colorMap = { high: css("--red"), medium: css("--amber"), low: css("--green") };
   for (const [name, l] of Object.entries(wardLayers)) {
     const w = byWard[name];
     const c = w ? colorMap[w.risk_level] : css("--muted");
     l.setStyle({ color: c, weight: 1, opacity: 0.75, fillColor: c, fillOpacity: w?.risk_level === "high" ? 0.28 : 0.14 });
     l.unbindTooltip();
-    if (w) {
-      l.bindTooltip(
-        `<b>${esc(w.ward)}</b> (${esc(w.zone)})<br>Stage 2 risk: <b>${(w.prob_stage2 * 100).toFixed(1)}%</b> (${w.risk_level})<br>Rain that day: ${w.rain_mm} mm · last 3 days: ${w.rain_3d_mm} mm<br>Actual complaint: ${w.actual_complaint ? "Yes" : "No"}`,
-        { sticky: true },
-      );
+    if (!w) continue;
+    const head = `<b>${esc(w.ward)}</b> (${esc(w.zone)})<br>ML risk <b>${ML_LABEL[w.risk_level]}</b> · ${pct(w.prob_stage2)} chance of a flood complaint`;
+    l.bindTooltip(live
+      ? `${head}<br>Forecast rain: ${w.rain_mm} mm · with the 2 days before: ${w.rain_3d_mm} mm`
+      : `${head}<br>Rain that day: ${w.rain_mm} mm · last 3 days: ${w.rain_3d_mm} mm<br>Actual complaint: ${w.actual_complaint ? "Yes" : "No"}`,
+    { sticky: true });
+  }
+}
+
+function showMlDay(d) {
+  mlData = d;
+  paintWards(d.wards, false);
+  renderMlTab(d);
+}
+
+function showMlLive(i) {
+  mlLiveDay = i;
+  paintWards(mlLive.days[i].wards, true);
+  renderMlLiveTab();
+}
+
+async function setMlMode(mode) {
+  if (mode === "live" && !mlLive) {
+    progress(true);
+    try {
+      const r = await fetch("/api/ml_live");
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+      mlLive = await r.json();
+    } catch (e) {
+      toast(`Live ML forecast unavailable: ${e.message}`);
+      return;
+    } finally {
+      progress(false);
     }
   }
-  renderMlTab(d);
+  mlMode = mode;
+  if (mode === "live") showMlLive(mlLiveDay);
+  else showMlDay(mlData);
+}
+
+function mlModeHtml() {
+  return `<div class="chips ml-mode" role="radiogroup" aria-label="ML view">
+      <button data-ml-mode="replay" role="radio" aria-checked="${mlMode === "replay"}">Replay past days</button>
+      <button data-ml-mode="live" role="radio" aria-checked="${mlMode === "live"}">Live forecast</button>
+    </div>`;
+}
+
+function wardRowsHtml(wards, live) {
+  return wards.slice(0, 60).map((w, i) => `<div class="hs ml-ward" data-ward="${esc(w.ward)}" role="button" tabindex="0">
+      <span class="sdot" style="background:${LEVEL_COLOR[w.risk_level]}"></span>
+      <span class="name">${i + 1}. ${esc(w.ward)}</span>
+      <span class="nums"><b>${pct(w.prob_stage2)}</b></span>
+      <span></span>
+      <div class="tags">
+        <span class="tag">${esc(w.zone)}</span>
+        <span class="tag">${live ? `forecast rain ${w.rain_mm}` : `3d rain ${w.rain_3d_mm}`} mm</span>
+        ${w.actual_complaint ? '<span class="tag watch">Reported</span>' : ""}
+      </div>
+    </div>`).join("");
+}
+
+function bindMlTab() {
+  $("tab-ml").querySelectorAll("[data-ml-mode]").forEach((b) => b.addEventListener("click", () => setMlMode(b.dataset.mlMode)));
+  $("tab-ml").querySelectorAll(".ml-ward").forEach((el) => {
+    const go = () => {
+      const layer = wardLayers[el.dataset.ward];
+      if (layer) {
+        map.fitBounds(layer.getBounds(), { padding: [60, 60], maxZoom: 14 });
+        layer.openTooltip();
+      }
+    };
+    el.addEventListener("click", go);
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
 }
 
 async function changeMlDay(date) {
@@ -313,28 +394,14 @@ function shiftDay(date, n) {
   return t.toISOString().slice(0, 10);
 }
 
-function fmtDay(date) {
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+function fmtDay(date, year = true) {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB",
+    { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
 }
 
 function renderMlTab(d) {
   const s = d.summary;
   const range = d.dates;
-  const rows = d.wards.slice(0, 60).map((w, i) => {
-    const c = w.risk_level === "high" ? "var(--red)" : (w.risk_level === "medium" ? "var(--amber)" : "var(--green)");
-    return `<div class="hs ml-ward" data-ward="${esc(w.ward)}" role="button" tabindex="0">
-      <span class="sdot" style="background:${c}"></span>
-      <span class="name">${i + 1}. ${esc(w.ward)}</span>
-      <span class="nums"><b>${(w.prob_stage2 * 100).toFixed(1)}%</b></span>
-      <span></span>
-      <div class="tags">
-        <span class="tag">${esc(w.zone)}</span>
-        <span class="tag">3d rain ${w.rain_3d_mm} mm</span>
-        ${w.actual_complaint ? '<span class="tag watch">Reported</span>' : ""}
-      </div>
-    </div>`;
-  }).join("");
-
   const chips = range.flood_days.map((f) =>
     `<button data-day="${esc(f.date)}" aria-pressed="${f.date === d.date}" title="${f.wards_reported} wards reported flooding">${esc(fmtDay(f.date))}</button>`,
   ).join("");
@@ -342,9 +409,10 @@ function renderMlTab(d) {
     ? ` Over all ${range.n_days} test days: AUC ${range.test_auc.toFixed(2)}, picking the right wards ${range.test_within_day_auc.toFixed(2)}.`
     : "";
 
-  $("tab-ml").innerHTML = `
+  $("tab-ml").innerHTML = `${mlModeHtml()}
     <p class="list-note">Replay of the trained ward model (leak-free Stage 2 LightGBM) on test days it never saw,
-      ${esc(fmtDay(range.min))} to ${esc(fmtDay(range.max))}. Uses the rain measured that day, not a forecast.</p>
+      ${esc(fmtDay(range.min))} to ${esc(fmtDay(range.max))}. It uses the rain recorded that day (Open-Meteo archive)
+      and each ward's complaints up to the day before, so it is a replay, not a forecast.</p>
     <div class="ml-date">
       <button class="icon-btn" id="ml-prev" aria-label="Previous day" ${d.date <= range.min ? "disabled" : ""}>‹</button>
       <input type="date" id="ml-date" value="${esc(d.date)}" min="${esc(range.min)}" max="${esc(range.max)}" aria-label="Replay date">
@@ -358,25 +426,41 @@ function renderMlTab(d) {
     </div>
     <p class="list-note">Ranking score: how well the model put the wards that reported flooding above the rest on this day
       (0.5 = guessing, 1 = perfect; needs at least one report).${overall}</p>
-    <p class="list-note">Top 60 wards by Stage 2 probability. Click a ward to zoom on map.</p>
-    ${rows}`;
+    <p class="list-note">Top 60 wards by probability. Click a ward to zoom on map.</p>
+    ${wardRowsHtml(d.wards, false)}`;
 
   $("ml-date").addEventListener("change", (e) => changeMlDay(e.target.value));
   $("ml-prev").addEventListener("click", () => changeMlDay(shiftDay(d.date, -1)));
   $("ml-next").addEventListener("click", () => changeMlDay(shiftDay(d.date, 1)));
   $("tab-ml").querySelectorAll(".ml-chips button").forEach((b) => b.addEventListener("click", () => changeMlDay(b.dataset.day)));
+  bindMlTab();
+}
 
-  $("tab-ml").querySelectorAll(".ml-ward").forEach((el) => {
-    const go = () => {
-      const layer = wardLayers[el.dataset.ward];
-      if (layer) {
-        map.fitBounds(layer.getBounds(), { padding: [60, 60], maxZoom: 14 });
-        layer.openTooltip();
-      }
-    };
-    el.addEventListener("click", go);
-    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
-  });
+function renderMlLiveTab() {
+  const d = mlLive.days[mlLiveDay];
+  const s = d.summary;
+  const dayChips = mlLive.days.map((x, i) =>
+    `<button data-live-day="${i}" role="radio" aria-checked="${i === mlLiveDay}">${esc(x.label)}<br><small>${esc(fmtDay(x.date, false))}</small></button>`,
+  ).join("");
+  const one = mlLive.skill.find((k) => k.lead === 1);
+  const skill = one
+    ? `Tested on the forecasts actually issued in 2024–25: one day ahead, AUC ${one.auc.toFixed(2)}; High caught
+       ${Math.round(one.high_recall * 100)}% of ward-days with a flood complaint, with ${(one.high_false_alarm * 100).toFixed(1)}% false alarms.`
+    : "";
+  $("tab-ml").innerHTML = `${mlModeHtml()}
+    <p class="list-note">Live ML forecast (Open-Meteo, fetched ${esc(mlLive.fetched_at)}). It uses only inputs known in
+      advance: forecast rain, season, ward terrain and each ward's 2020–23 flood history. ${skill}</p>
+    <div class="chips ml-days" role="radiogroup" aria-label="Forecast day">${dayChips}</div>
+    <div class="ml-summary">
+      <div><b>${s.high_risk_wards}</b><small>High-risk wards</small></div>
+      <div><b>${s.medium_risk_wards}</b><small>Medium-risk wards</small></div>
+      <div><b>${s.max_rain_mm} mm</b><small>Heaviest ward rain forecast</small></div>
+    </div>
+    <p class="list-note">High = a risk level that gave 5% false alarms in 2023, and never without rain. Top 60 wards by
+      chance of a flood complaint. Click a ward to zoom on map.</p>
+    ${wardRowsHtml(d.wards, true)}`;
+  $("tab-ml").querySelectorAll("[data-live-day]").forEach((b) => b.addEventListener("click", () => showMlLive(Number(b.dataset.liveDay))));
+  bindMlTab();
 }
 
 async function init() {
@@ -434,16 +518,24 @@ function render(d) {
   renderHotspotTab(d);
   renderPriorities(d);
   if (d.forecast) renderForecast(d.forecast);
+  $("risk-note").textContent = d.ml
+    ? `Each hotspot takes its ward's level from the live ML model (forecast ${d.ml.fetched_at}). Red = High: a risk level that gave 5% false alarms in 2023, and never without rain. Routing avoids red.`
+    : "";
 }
 
 function watchText(days) {
   return days.length ? `Watch · in ${days.join(", ")} day${days.length > 1 || days[0] > 1 ? "s" : ""}` : "";
 }
 
+const ML_LABEL = { high: "High", medium: "Medium", low: "Low" };
+
 function popupHtml(h) {
+  const basis = h.ml
+    ? `<div>ML risk <b>${ML_LABEL[h.ml.level]}</b> for ${esc(h.ml.ward)} ward today: ${(h.ml.prob * 100).toFixed(1)}% chance of a flood complaint (${h.ml.times_usual}× a typical day)</div>`
+    : `<div>Rain <b>${h.rain}</b> mm/h vs threshold <b>${h.threshold}</b> mm/h</div>`;
   return `<h3>${esc(h.name)}</h3>
     <div><b style="color:${STATUS[h.status].color}">${STATUS[h.status].label}</b> · ${KIND[h.kind] || ""}</div>
-    <div>Rain <b>${h.rain}</b> mm/h vs threshold <b>${h.threshold}</b> mm/h</div>
+    ${basis}
     <div class="muted">Bottleneck: ${esc(h.bottleneck)}</div>
     <div class="muted">Capacity: ${esc(h.capacity_source)}</div>
     ${h.watch.length ? `<div style="color:var(--watch);font-weight:600">${watchText(h.watch)}</div>` : ""}`;
@@ -564,21 +656,27 @@ function renderRouteTab(d) {
 }
 
 function renderHotspotTab(d) {
+  const ml = d.hotspots.some((h) => h.ml);
   const rows = d.hotspots.map((h) => {
-    const pct = Math.min(h.ratio / 1.5, 1) * 100;
+    const pct = h.ml ? Math.min(h.ml.times_usual / 6, 1) * 100 : Math.min(h.ratio / 1.5, 1) * 100;
     const open = h.id === selected;
+    const nums = h.ml ? `<b>${h.ml.times_usual}×</b> usual · ${esc(h.ml.ward)}` : `<b>${h.rain}</b> / ${h.threshold} mm/h`;
+    const meterTitle = h.ml ? "Ward's chance of a flood complaint today, relative to a typical day" : "Rain as a share of the flood threshold (tick = threshold)";
     return `<div class="hs ${open ? "active" : ""}" data-id="${esc(h.id)}" role="button" tabindex="0" aria-expanded="${open}">
       <span class="sdot" style="background:${STATUS[h.status].color}"></span>
       <span class="name">${esc(h.name)}</span>
-      <span class="nums"><b>${h.rain}</b> / ${h.threshold} mm/h</span>
+      <span class="nums">${nums}</span>
       <span></span>
-      <div class="meter" title="Rain as a share of the flood threshold (tick = threshold)"><i style="width:${pct}%;background:${STATUS[h.status].color}"></i></div>
+      <div class="meter" title="${meterTitle}"><i style="width:${pct}%;background:${STATUS[h.status].color}"></i></div>
       <span></span>
       <div class="tags"><span class="tag">${KIND[h.kind] || h.kind}</span>${h.watch.length ? `<span class="tag watch">${watchText(h.watch)}</span>` : ""}${h.capacity_source.startsWith("field") ? '<span class="tag">Field-measured</span>' : ""}</div>
       ${open ? `<span></span><div class="detail">Bottleneck: ${esc(h.bottleneck)}</div>` : ""}
     </div>`;
   }).join("");
-  $("tab-hotspots").innerHTML = `<p class="list-note">Sorted by how close rain is to each hotspot's flood threshold. Tap one to find it on the map.</p>${rows}`;
+  const note = ml
+    ? "Risk from the ML model: each hotspot takes its ward's level for today. Sorted by that risk. Tap one to find it on the map."
+    : "Sorted by how close rain is to each hotspot's flood threshold. Tap one to find it on the map.";
+  $("tab-hotspots").innerHTML = `<p class="list-note">${note}</p>${rows}`;
   $("tab-hotspots").querySelectorAll(".hs").forEach((el) => {
     const go = () => select(el.dataset.id, true);
     el.addEventListener("click", go);

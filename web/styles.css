@@ -422,6 +422,12 @@ select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); o
 .ml-summary b { display: block; font-size: 16px; font-weight: 700; line-height: 1.15; }
 .ml-summary small { font-size: 10px; color: var(--muted); }
 
+/* ML tab: replay / live switch and forecast-day chips */
+.ml-mode, .ml-days { margin-bottom: 10px; }
+.ml-days button { line-height: 1.25; padding: 5px 0; }
+.ml-days small { color: var(--muted); font-size: 10px; font-weight: 400; }
+#risk-source { margin-bottom: 2px; }
+
 /* ML replay date picker */
 .ml-date { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
 .ml-date input[type="date"] {
