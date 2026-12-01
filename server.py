@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from sklearn.metrics import roc_auc_score
 
 import config
 from pipeline import rain as rainfeed
@@ -152,38 +153,77 @@ def wards_geojson():
     return _wards_geojson
 
 
-@app.get("/api/ml_replay")
-def ml_replay():
-    """Serve validated Stage 2 (leak-free Model E) + Stage 1 (Improved GraphSAGE) replay for 19 May 2025."""
-    out_dir = config.ROOT / "combined_models" / "outputs"
-    rep_csv = out_dir / "ml_replay_2025_05_19.csv"
-    if not rep_csv.exists():
-        raise HTTPException(404, "ML replay output not found; run combined_models/exp_baselines_leakfree.py")
-    df = pd.read_csv(rep_csv)
-    node_metrics_path = out_dir / "node_level_metrics.json"
-    node_metrics = json.loads(node_metrics_path.read_text()) if node_metrics_path.exists() else {}
+ML_OUT = config.ROOT / "combined_models" / "outputs"
+DEFAULT_REPLAY_DAY = "2025-05-19"
+_ml = {}
 
-    def level(p):
-        return "high" if p >= 0.15 else ("medium" if p >= 0.05 else "low")
+
+def ml_tables():
+    """Leak-free test predictions for every ward and test day (Jan 2024 - Jun 2025), loaded once."""
+    if "days" not in _ml:
+        all_csv, may_csv = ML_OUT / "ml_replay_test_days.csv", ML_OUT / "ml_replay_2025_05_19.csv"
+        if all_csv.exists():
+            days = pd.read_csv(all_csv)
+        elif may_csv.exists():  # older outputs: only the 19 May replay
+            days = pd.read_csv(may_csv).rename(columns={"prob_stage2": "prob"}).assign(date=DEFAULT_REPLAY_DAY)
+        else:
+            raise HTTPException(404, "ML replay output not found; run combined_models/exp_baselines_leakfree.py")
+        zones = gpd.read_file(config.ROOT / "data" / "opencity" / "wards_2015.kml")[["Ward_Name", "Zone"]]
+        days["zone"] = days.ward.map(dict(zip(zones.Ward_Name, zones.Zone)))
+        per_day = days.groupby("date").y.sum()
+        scores = ML_OUT / "baselines_and_leakfree.csv"
+        test = pd.read_csv(scores) if scores.exists() else pd.DataFrame(columns=["model", "auc", "within_day_auc"])
+        test = test[test.model.str.contains("leak-free", na=False)]
+        _ml["days"] = days
+        _ml["dates"] = {
+            "min": days.date.min(), "max": days.date.max(), "n_days": int(days.date.nunique()),
+            "test_auc": float(test.auc.iloc[0]) if len(test) else None,
+            "test_within_day_auc": float(test.within_day_auc.iloc[0]) if len(test) else None,
+            # the days with the most wards reporting flooding, for quick jumps in the date picker
+            "flood_days": [{"date": d, "wards_reported": int(n)} for d, n in per_day.nlargest(8).items()],
+        }
+    return _ml["days"], _ml["dates"]
+
+
+def ml_level(p):
+    return "high" if p >= 0.15 else ("medium" if p >= 0.05 else "low")
+
+
+@app.get("/api/ml_replay")
+def ml_replay(date: str = DEFAULT_REPLAY_DAY):
+    """Leak-free Stage 2 LightGBM ward predictions for one test day (?date=YYYY-MM-DD, default 19 May 2025)."""
+    days, dates = ml_tables()
+    df = days[days.date == date].sort_values("prob", ascending=False)
+    if df.empty:
+        raise HTTPException(404, f"no ML predictions for {date}; test days run {dates['min']} to {dates['max']}")
+    node_metrics_path = ML_OUT / "node_level_metrics.json"
+    node_metrics = json.loads(node_metrics_path.read_text()) if node_metrics_path.exists() else {}
 
     wards = [{
         "ward": r.ward,
         "zone": r.zone,
-        "prob_stage2": round(float(r.prob_stage2), 4),
-        "risk_level": level(float(r.prob_stage2)),
+        "prob_stage2": round(float(r.prob), 4),
+        "risk_level": ml_level(float(r.prob)),
         "rain_mm": round(float(r.rain), 1),
         "rain_3d_mm": round(float(r.rain_3d), 1),
         "actual_complaint": int(r.y),
     } for r in df.itertuples()]
 
+    reported = int(df.y.sum())
+    # How well the model ranked the wards on this one day (needs at least one ward with and without a report).
+    day_auc = round(float(roc_auc_score(df.y, df.prob)), 3) if 0 < reported < len(df) else None
     return {
-        "date": "2025-05-19",
-        "model": "Stage 2 LightGBM Model E (leak-free) + Stage 1 Improved GraphSAGE",
+        "date": date,
+        # Stage 1 scores are not inputs here: they did not improve the ward-day model (combined_models/README.md).
+        "model": "Stage 2 LightGBM Model E (leak-free, 53 features)",
+        "dates": dates,
         "summary": {
             "n_wards": len(wards),
             "high_risk_wards": sum(w["risk_level"] == "high" for w in wards),
             "medium_risk_wards": sum(w["risk_level"] == "medium" for w in wards),
-            "actual_flood_wards": sum(w["actual_complaint"] for w in wards),
+            "actual_flood_wards": reported,
+            "high_wards_reported": sum(w["risk_level"] == "high" and w["actual_complaint"] for w in wards),
+            "day_auc": day_auc,
             "city_street_day_auc_combined": round(node_metrics.get("city_street_day_auc_combined", 0.0), 3),
         },
         "wards": wards,

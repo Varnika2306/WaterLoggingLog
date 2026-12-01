@@ -82,6 +82,17 @@ def main():
     rep.to_csv(config.OUT_DIR / "ml_replay_2025_05_19.csv", index=False)
     print(f"Saved 19 May 2025 ML ward replay ({len(rep)} wards) to {config.OUT_DIR / 'ml_replay_2025_05_19.csv'}", flush=True)
 
+    # Every test day (Jan 2024 - Jun 2025) from the same leak-free model, for the dashboard's date picker.
+    # y = 1 if the ward filed a flood complaint that day. Rounded to keep the file small.
+    allp = te[["date", "ward", "y", "rain", "rain_3d"]].copy()
+    allp["date"] = allp.date.dt.strftime("%Y-%m-%d")
+    allp["rain"] = allp.rain.round(1)
+    allp["rain_3d"] = allp.rain_3d.round(1)
+    allp["prob"] = np.round(s_lf, 4)
+    allp.to_csv(config.OUT_DIR / "ml_replay_test_days.csv", index=False)
+    print(f"Saved leak-free predictions for {allp.date.nunique()} test days x {allp.ward.nunique()} wards "
+          f"to {config.OUT_DIR / 'ml_replay_test_days.csv'}", flush=True)
+
 
 if __name__ == "__main__":
     main()

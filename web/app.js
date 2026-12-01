@@ -243,37 +243,26 @@ async function loadDrains() {
   }
 }
 
+const ML_DEFAULT_DAY = "2025-05-19";
+
+async function fetchMlDay(date) {
+  const r = await fetch(`/api/ml_replay?date=${encodeURIComponent(date)}`);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+
 async function loadMlReplay() {
   mlLoading = true;
   progress(true);
   try {
-    const [repRes, wardRes] = await Promise.all([fetch("/api/ml_replay"), fetch("/api/wards")]);
-    if (!repRes.ok || !wardRes.ok) throw new Error("ML replay fetch failed");
-    mlData = await repRes.json();
+    const [day, wardRes] = await Promise.all([fetchMlDay(ML_DEFAULT_DAY), fetch("/api/wards")]);
+    if (!wardRes.ok) throw new Error("ward shapes not available");
     const wardsGj = await wardRes.json();
-    const byWard = Object.fromEntries(mlData.wards.map((w) => [w.ward, w]));
-    const colorMap = { high: css("--red"), medium: css("--amber"), low: css("--green") };
-
     layers.mlWards.clearLayers();
     L.geoJSON(wardsGj, {
-      style: (f) => {
-        const w = byWard[f.properties.ward];
-        const c = w ? colorMap[w.risk_level] : css("--muted");
-        return { color: c, weight: 1, opacity: 0.75, fillColor: c, fillOpacity: w?.risk_level === "high" ? 0.28 : 0.14 };
-      },
-      onEachFeature: (f, l) => {
-        const w = byWard[f.properties.ward];
-        if (w) {
-          wardLayers[w.ward] = l;
-          l.bindTooltip(
-            `<b>${esc(w.ward)}</b> (${esc(w.zone)})<br>Stage 2 risk: <b>${(w.prob_stage2 * 100).toFixed(1)}%</b> (${w.risk_level})<br>Rain 3d: ${w.rain_3d_mm} mm · Actual complaint: ${w.actual_complaint ? "Yes" : "No"}`,
-            { sticky: true },
-          );
-        }
-      },
+      onEachFeature: (f, l) => { wardLayers[f.properties.ward] = l; },
     }).addTo(layers.mlWards);
-
-    renderMlTab(mlData);
+    showMlDay(day);
     mlLoaded = true;
     return true;
   } catch (e) {
@@ -285,8 +274,52 @@ async function loadMlReplay() {
   }
 }
 
+// Recolour the ward polygons and refresh the tab for one day's predictions.
+function showMlDay(d) {
+  mlData = d;
+  const byWard = Object.fromEntries(d.wards.map((w) => [w.ward, w]));
+  const colorMap = { high: css("--red"), medium: css("--amber"), low: css("--green") };
+  for (const [name, l] of Object.entries(wardLayers)) {
+    const w = byWard[name];
+    const c = w ? colorMap[w.risk_level] : css("--muted");
+    l.setStyle({ color: c, weight: 1, opacity: 0.75, fillColor: c, fillOpacity: w?.risk_level === "high" ? 0.28 : 0.14 });
+    l.unbindTooltip();
+    if (w) {
+      l.bindTooltip(
+        `<b>${esc(w.ward)}</b> (${esc(w.zone)})<br>Stage 2 risk: <b>${(w.prob_stage2 * 100).toFixed(1)}%</b> (${w.risk_level})<br>Rain that day: ${w.rain_mm} mm · last 3 days: ${w.rain_3d_mm} mm<br>Actual complaint: ${w.actual_complaint ? "Yes" : "No"}`,
+        { sticky: true },
+      );
+    }
+  }
+  renderMlTab(d);
+}
+
+async function changeMlDay(date) {
+  if (!date || date === mlData?.date) return;
+  progress(true);
+  try {
+    showMlDay(await fetchMlDay(date));
+  } catch (e) {
+    toast(`No ML predictions for that day: ${e.message}`);
+    renderMlTab(mlData);  // put the picker back on the day still shown
+  } finally {
+    progress(false);
+  }
+}
+
+function shiftDay(date, n) {
+  const t = new Date(`${date}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+}
+
+function fmtDay(date) {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
 function renderMlTab(d) {
   const s = d.summary;
+  const range = d.dates;
   const rows = d.wards.slice(0, 60).map((w, i) => {
     const c = w.risk_level === "high" ? "var(--red)" : (w.risk_level === "medium" ? "var(--amber)" : "var(--green)");
     return `<div class="hs ml-ward" data-ward="${esc(w.ward)}" role="button" tabindex="0">
@@ -302,15 +335,36 @@ function renderMlTab(d) {
     </div>`;
   }).join("");
 
+  const chips = range.flood_days.map((f) =>
+    `<button data-day="${esc(f.date)}" aria-pressed="${f.date === d.date}" title="${f.wards_reported} wards reported flooding">${esc(fmtDay(f.date))}</button>`,
+  ).join("");
+  const overall = range.test_auc
+    ? ` Over all ${range.n_days} test days: AUC ${range.test_auc.toFixed(2)}, picking the right wards ${range.test_within_day_auc.toFixed(2)}.`
+    : "";
+
   $("tab-ml").innerHTML = `
-    <p class="list-note">Validated storm replay (<b>${esc(d.date)}</b>): leak-free Stage 2 LightGBM + Stage 1 GraphSAGE.</p>
-    <div class="ml-summary">
-      <div><b>${s.high_risk_wards}</b><small>High-risk wards</small></div>
-      <div><b>${s.actual_flood_wards}</b><small>Reported wards</small></div>
-      <div><b>${s.city_street_day_auc_combined}</b><small>Street-day AUC</small></div>
+    <p class="list-note">Replay of the trained ward model (leak-free Stage 2 LightGBM) on test days it never saw,
+      ${esc(fmtDay(range.min))} to ${esc(fmtDay(range.max))}. Uses the rain measured that day, not a forecast.</p>
+    <div class="ml-date">
+      <button class="icon-btn" id="ml-prev" aria-label="Previous day" ${d.date <= range.min ? "disabled" : ""}>‹</button>
+      <input type="date" id="ml-date" value="${esc(d.date)}" min="${esc(range.min)}" max="${esc(range.max)}" aria-label="Replay date">
+      <button class="icon-btn" id="ml-next" aria-label="Next day" ${d.date >= range.max ? "disabled" : ""}>›</button>
     </div>
+    <div class="ml-chips" aria-label="Biggest flood days">${chips}</div>
+    <div class="ml-summary">
+      <div><b>${s.high_risk_wards}</b><small>High-risk wards${s.high_risk_wards ? ` · ${s.high_wards_reported} reported` : ""}</small></div>
+      <div><b>${s.actual_flood_wards}</b><small>Wards that reported flooding</small></div>
+      <div><b>${s.day_auc ?? "–"}</b><small>Ranking score this day</small></div>
+    </div>
+    <p class="list-note">Ranking score: how well the model put the wards that reported flooding above the rest on this day
+      (0.5 = guessing, 1 = perfect; needs at least one report).${overall}</p>
     <p class="list-note">Top 60 wards by Stage 2 probability. Click a ward to zoom on map.</p>
     ${rows}`;
+
+  $("ml-date").addEventListener("change", (e) => changeMlDay(e.target.value));
+  $("ml-prev").addEventListener("click", () => changeMlDay(shiftDay(d.date, -1)));
+  $("ml-next").addEventListener("click", () => changeMlDay(shiftDay(d.date, 1)));
+  $("tab-ml").querySelectorAll(".ml-chips button").forEach((b) => b.addEventListener("click", () => changeMlDay(b.dataset.day)));
 
   $("tab-ml").querySelectorAll(".ml-ward").forEach((el) => {
     const go = () => {
