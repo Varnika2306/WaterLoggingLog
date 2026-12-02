@@ -25,10 +25,25 @@ def wide(long, col):
     return w.reindex(pd.date_range(w.index.min(), w.index.max(), freq="D"))
 
 
+def fill_gaps(h):
+    """A forecast hour missing in one cell takes the mean of the other cells at that hour, instead of
+    counting as 0 mm (which would under-warn). Hours missing everywhere stay missing and the day drops out.
+    Returns the filled table and how many cell-hours were filled."""
+    h = h.copy()
+    gaps = int(h.mm.isna().sum())
+    for col in ("mm", "sm"):
+        h[col] = h[col].fillna(h.groupby("time")[col].transform("mean"))
+    return h, gaps - int(h.mm.isna().sum())
+
+
 def daily_from_hourly(h):
-    """Hourly long table (time, cell, mm, sm) -> wide daily rain total, peak hour and mean soil moisture."""
+    """Hourly long table (time, cell, mm, sm) -> wide daily rain total, peak hour and mean soil moisture.
+    A day with any hour still missing gets no rain total (min_count), rather than a silent undercount."""
     h = h.assign(date=pd.to_datetime(h.time).dt.normalize())
-    d = h.groupby(["cell", "date"]).agg(rain=("mm", "sum"), peak=("mm", "max"), sm=("sm", "mean")).reset_index()
+    d = h.groupby(["cell", "date"]).agg(rain=("mm", "sum"), peak=("mm", "max"), sm=("sm", "mean"),
+                                        hours=("mm", "size"), have=("mm", "count")).reset_index()
+    d.loc[d.have < d.hours, ["rain", "peak"]] = np.nan
+    d = d.drop(columns=["hours", "have"])
     return wide(d, "rain"), wide(d, "peak"), wide(d, "sm")
 
 
@@ -76,7 +91,7 @@ def with_rain(wards_by_day, rain_long):
 def live_rows(hourly, static, dates):
     """Model inputs for every ward on each target date, from an hourly forecast table that also covers the
     31 days before the first date. static: one row per ward (ward, zone, cell, terrain, history rates)."""
-    R, P, SM = daily_from_hourly(hourly)
+    R, P, SM = daily_from_hourly(fill_gaps(hourly)[0])
     rain = series_rain_features(R, P, SM)
     days = pd.DataFrame({"date": pd.to_datetime(list(dates))})
     rows = days.merge(static, how="cross")

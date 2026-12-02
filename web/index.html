@@ -45,6 +45,7 @@
         <div class="segmented" role="tablist" aria-label="Rain source">
           <button role="tab" data-mode="scenario" aria-selected="true">Scenario</button>
           <button role="tab" data-mode="live" aria-selected="false">Live forecast</button>
+          <button role="tab" data-mode="replay" aria-selected="false">Past storm</button>
         </div>
 
         <div id="scenario-controls">
@@ -74,6 +75,12 @@
               <button data-source="physics" role="radio" aria-checked="true">Drain physics</button>
               <button data-source="ml" role="radio" aria-checked="false">ML model</button>
             </div>
+            <div class="chips" id="ml-day-chips" role="radiogroup" aria-label="Plan the route for" hidden>
+              <button data-day="0" role="radio" aria-checked="true">Today</button>
+              <button data-day="1" role="radio" aria-checked="false">Tomorrow</button>
+              <button data-day="2" role="radio" aria-checked="false">+2 days</button>
+              <button data-day="3" role="radio" aria-checked="false">+3 days</button>
+            </div>
             <p class="hint" id="risk-note"></p>
           </div>
           <div class="forecast">
@@ -90,9 +97,23 @@
             <span>Correct model smoothing <b id="bias-x"></b></span>
           </label>
         </div>
+
+        <div id="replay-controls" hidden>
+          <div class="field">
+            <span class="field-head">Replay a past day (Jan 2024 – Jun 2025)</span>
+            <div class="ml-date">
+              <button class="icon-btn" id="route-prev" aria-label="Previous day">‹</button>
+              <input type="date" id="route-date" value="2025-05-19" aria-label="Past day">
+              <button class="icon-btn" id="route-next" aria-label="Next day">›</button>
+            </div>
+            <div class="ml-chips" id="route-storms" aria-label="Biggest flood days"></div>
+            <p class="hint" id="replay-note">The ML model's ward levels for that day, from the rain recorded then. Routes avoid
+              red hotspots and the most flood-prone streets in High-risk wards.</p>
+          </div>
+        </div>
       </section>
 
-      <section>
+      <section id="drains-section">
         <h2>Drains</h2>
         <label class="field">
           <span class="field-head">Typical blockage <output id="o-block"></output></span>
@@ -104,7 +125,7 @@
         </label>
         <label class="field" id="culvert-block-field" hidden>
           <span class="field-head">Its blockage <output id="o-cblock"></output></span>
-          <input id="culvert-block" type="range" min="0" max="100" step="10" value="90">
+          <input id="culvert-block" type="range" min="0" max="90" step="10" value="90">
         </label>
       </section>
 
@@ -143,7 +164,13 @@
       <button role="tab" data-tab="ml" aria-selected="false">ML Replay</button>
     </div>
     <div class="scroll">
-      <div id="tab-route" class="tab"></div>
+      <div id="tab-route" class="tab">
+        <label class="field demand">
+          <span class="field-head">Drivers on this trip <output id="o-demand"></output></span>
+          <input id="demand" type="range" min="0" max="5000" step="250" value="2500">
+        </label>
+        <div id="route-body"></div>
+      </div>
       <div id="tab-hotspots" class="tab" hidden></div>
       <div id="tab-priorities" class="tab" hidden></div>
       <div id="tab-ml" class="tab" hidden></div>
@@ -156,7 +183,7 @@
     <span><i class="lg-dot green"></i>Clear</span>
     <span><i class="lg-dot watch"></i>Watch</span>
     <span><i class="lg-line usual"></i>Usual route</span>
-    <span><i class="lg-line safe"></i>Suggested</span>
+    <span><i class="lg-line safe"></i><i class="lg-line b"></i><i class="lg-line c"></i>Routes A · B · C</span>
   </div>
 
   <div id="toast" class="toast" role="status" hidden></div>

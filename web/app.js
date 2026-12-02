@@ -10,6 +10,9 @@ const KIND = { underpass: "Underpass", junction: "Junction", low_lying: "Low-lyi
 const state = {
   mode: "scenario",
   risk_source: "physics",
+  ml_day: 0,
+  ml_date: "2025-05-19",
+  demand: 2500,
   rain_today: 30,
   rain_later: 0,
   later_day: 2,
@@ -102,6 +105,7 @@ function syncOutputs() {
   $("o-later").textContent = state.rain_later ? `${state.rain_later} mm/h` : "none";
   $("o-block").textContent = `${Math.round(state.blockage * 100)}%`;
   $("o-cblock").textContent = `${Math.round(state.culvert_blockage * 100)}%`;
+  $("o-demand").textContent = `${state.demand.toLocaleString("en-IN")} per hour`;
   const [label, bg, fg] = intensity(state.rain_today);
   const it = $("i-today");
   it.textContent = label;
@@ -126,6 +130,7 @@ bindRange("rain-today", "rain_today");
 bindRange("rain-later", "rain_later");
 bindRange("blockage", "blockage", 100);
 bindRange("culvert-block", "culvert_blockage", 100);
+bindRange("demand", "demand");
 
 document.querySelectorAll(".segmented button").forEach((b) =>
   b.addEventListener("click", () => {
@@ -133,9 +138,37 @@ document.querySelectorAll(".segmented button").forEach((b) =>
     document.querySelectorAll(".segmented button").forEach((x) => x.setAttribute("aria-selected", x === b));
     $("scenario-controls").hidden = state.mode !== "scenario";
     $("live-controls").hidden = state.mode !== "live";
+    $("replay-controls").hidden = state.mode !== "replay";
+    $("drains-section").hidden = state.mode === "replay";  // ML sets every level on past days
     schedule(0);
   }),
 );
+
+// ---- which ML day the route is planned on: live forecast day (0-3) or a past replay date ----
+function setRouteDay(day) {
+  state.ml_day = day;
+  document.querySelectorAll("#ml-day-chips button").forEach((x) => x.setAttribute("aria-checked", Number(x.dataset.day) === day));
+}
+document.querySelectorAll("#ml-day-chips button").forEach((b) =>
+  b.addEventListener("click", () => { setRouteDay(Number(b.dataset.day)); schedule(0); }),
+);
+
+function setRouteDate(date) {
+  const r = meta?.replay;
+  if (!date || (r && (date < r.min || date > r.max))) return false;
+  state.ml_date = date;
+  $("route-date").value = date;
+  document.querySelectorAll("#route-storms button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.day === date));
+  if (r) {
+    $("route-prev").disabled = date <= r.min;
+    $("route-next").disabled = date >= r.max;
+  }
+  return true;
+}
+const pickRouteDate = (date) => { if (date !== state.ml_date && setRouteDate(date)) schedule(0); };
+$("route-date").addEventListener("change", (e) => pickRouteDate(e.target.value));
+$("route-prev").addEventListener("click", () => pickRouteDate(shiftDay(state.ml_date, -1)));
+$("route-next").addEventListener("click", () => pickRouteDate(shiftDay(state.ml_date, 1)));
 
 document.querySelectorAll("#later-day button").forEach((b) =>
   b.addEventListener("click", () => {
@@ -149,6 +182,7 @@ document.querySelectorAll("#risk-source button").forEach((b) =>
   b.addEventListener("click", () => {
     state.risk_source = b.dataset.source;
     document.querySelectorAll("#risk-source button").forEach((x) => x.setAttribute("aria-checked", x === b));
+    $("ml-day-chips").hidden = state.risk_source !== "ml";
     schedule(0);
   }),
 );
@@ -169,8 +203,11 @@ $("swap").addEventListener("click", () => {
   schedule(0);
 });
 
+let mlAutoShown = false;  // the ML ward layer was switched on by an ML mode, not by the user
+
 document.querySelectorAll("[data-layer]").forEach((cb) =>
   cb.addEventListener("change", async () => {
+    if (cb.dataset.layer === "mlWards") mlAutoShown = false;  // the user's own choice wins
     const layer = layers[cb.dataset.layer];
     if (cb.dataset.layer === "drains" && cb.checked && !drainsLoaded) {
       if (drainsLoading) return;
@@ -300,7 +337,8 @@ function paintWards(wards, live) {
     l.setStyle({ color: c, weight: 1, opacity: 0.75, fillColor: c, fillOpacity: w?.risk_level === "high" ? 0.28 : 0.14 });
     l.unbindTooltip();
     if (!w) continue;
-    const head = `<b>${esc(w.ward)}</b> (${esc(w.zone)})<br>ML risk <b>${ML_LABEL[w.risk_level]}</b> · ${pct(w.prob_stage2)} chance of a flood complaint`;
+    const head = `<b>${esc(w.ward)}</b> (${esc(w.zone)})<br>ML risk <b>${ML_LABEL[w.risk_level]}</b> · ` +
+      (live ? `${w.times_usual}× a typical day's risk of a flood complaint` : `${pct(w.prob_stage2)} chance of a flood complaint`);
     l.bindTooltip(live
       ? `${head}<br>Forecast rain: ${w.rain_mm} mm · with the 2 days before: ${w.rain_3d_mm} mm`
       : `${head}<br>Rain that day: ${w.rain_mm} mm · last 3 days: ${w.rain_3d_mm} mm<br>Actual complaint: ${w.actual_complaint ? "Yes" : "No"}`,
@@ -312,6 +350,30 @@ function showMlDay(d) {
   mlData = d;
   paintWards(d.wards, false);
   renderMlTab(d);
+}
+
+// When the route is planned on an ML day, show the same day's wards on the map and in the ML tab.
+async function syncMlView(m) {
+  if (!mlLoaded) {
+    if (mlLoading || !(await loadMlReplay())) return;
+  }
+  const cb = document.querySelector('[data-layer="mlWards"]');
+  if (cb && !cb.checked) {
+    cb.checked = true;
+    layers.mlWards.addTo(map);
+    mlAutoShown = true;
+  }
+  if (m.source === "replay") {
+    if (mlMode !== "replay" || mlData?.date !== m.date) {
+      mlMode = "replay";
+      try { showMlDay(await fetchMlDay(m.date)); } catch { /* the tab keeps the day it had */ }
+    }
+  } else {
+    if (!mlLive) await setMlMode("live");
+    if (!mlLive) return;
+    mlMode = "live";
+    showMlLive(Math.min(m.day, mlLive.days.length - 1));
+  }
 }
 
 function showMlLive(i) {
@@ -350,7 +412,7 @@ function wardRowsHtml(wards, live) {
   return wards.slice(0, 60).map((w, i) => `<div class="hs ml-ward" data-ward="${esc(w.ward)}" role="button" tabindex="0">
       <span class="sdot" style="background:${LEVEL_COLOR[w.risk_level]}"></span>
       <span class="name">${i + 1}. ${esc(w.ward)}</span>
-      <span class="nums"><b>${pct(w.prob_stage2)}</b></span>
+      <span class="nums"><b>${live ? `${w.times_usual}×` : pct(w.prob_stage2)}</b></span>
       <span></span>
       <div class="tags">
         <span class="tag">${esc(w.zone)}</span>
@@ -380,6 +442,7 @@ async function changeMlDay(date) {
   progress(true);
   try {
     showMlDay(await fetchMlDay(date));
+    if (state.mode === "replay") pickRouteDate(date);  // the route follows the day shown in the ML tab
   } catch (e) {
     toast(`No ML predictions for that day: ${e.message}`);
     renderMlTab(mlData);  // put the picker back on the day still shown
@@ -457,9 +520,16 @@ function renderMlLiveTab() {
       <div><b>${s.max_rain_mm} mm</b><small>Heaviest ward rain forecast</small></div>
     </div>
     <p class="list-note">High = a risk level that gave 5% false alarms in 2023, and never without rain. Top 60 wards by
-      chance of a flood complaint. Click a ward to zoom on map.</p>
+      risk (× a typical day). Click a ward to zoom on map.</p>
     ${wardRowsHtml(d.wards, true)}`;
-  $("tab-ml").querySelectorAll("[data-live-day]").forEach((b) => b.addEventListener("click", () => showMlLive(Number(b.dataset.liveDay))));
+  $("tab-ml").querySelectorAll("[data-live-day]").forEach((b) => b.addEventListener("click", () => {
+    const i = Number(b.dataset.liveDay);
+    showMlLive(i);
+    if (state.mode === "live" && state.risk_source === "ml" && state.ml_day !== i) {  // the route follows it
+      setRouteDay(i);
+      schedule(0);
+    }
+  }));
   bindMlTab();
 }
 
@@ -472,11 +542,25 @@ async function init() {
   $("dest").value = state.dest;
   $("culvert").innerHTML += meta.culverts.map((c) => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join("");
   $("bias-x").textContent = `×${meta.bias_factor}`;
+  if (meta.replay) {
+    $("route-date").min = meta.replay.min;
+    $("route-date").max = meta.replay.max;
+    $("route-storms").innerHTML = meta.replay.flood_days.map((f) =>
+      `<button data-day="${esc(f.date)}" title="${f.wards_reported} wards reported flooding">${esc(fmtDay(f.date))}</button>`).join("");
+    $("route-storms").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => pickRouteDate(b.dataset.day)));
+    setRouteDate(state.ml_date);
+  } else {
+    document.querySelector('.segmented [data-mode="replay"]').disabled = true;  // no ML outputs on this machine
+  }
   syncOutputs();
   assess();
 }
 
 async function assess() {
+  if (state.origin === state.dest) {
+    toast("Start and destination are the same: pick a different destination.");
+    return;
+  }
   if (controller) controller.abort();
   controller = new AbortController();
   progress(true);
@@ -488,7 +572,8 @@ async function assess() {
       signal: controller.signal,
     });
     if (!r.ok) {
-      const detail = (await r.json().catch(() => ({}))).detail || r.statusText;
+      let detail = (await r.json().catch(() => ({}))).detail || r.statusText;
+      if (Array.isArray(detail)) detail = detail.map((x) => x.msg).join("; ");
       toast(`Couldn't update: ${detail}`);
       if (state.mode === "live") $("fc-title").textContent = "Forecast unavailable";
       return;
@@ -518,9 +603,21 @@ function render(d) {
   renderHotspotTab(d);
   renderPriorities(d);
   if (d.forecast) renderForecast(d.forecast);
-  $("risk-note").textContent = d.ml
-    ? `Each hotspot takes its ward's level from the live ML model (forecast ${d.ml.fetched_at}). Red = High: a risk level that gave 5% false alarms in 2023, and never without rain. Routing avoids red.`
+  const m = d.ml;
+  const streets = m ? `${m.high_wards} High and ${m.medium_wards} Medium wards: ${m.street_spots_red} flood-prone street spots closed, ${m.street_spots_amber} slowed.` : "";
+  $("risk-note").textContent = m && m.source === "live"
+    ? `${m.label} (${fmtDay(m.date)}), ML forecast from ${m.fetched_at}. Each hotspot takes its ward's level; ${streets} High = a level that gave 5% false alarms in 2023, never without rain.`
     : "";
+  if (m && m.source === "replay") {
+    $("replay-note").textContent = `${fmtDay(m.date)}: ${streets} Ward levels from the leak-free ML model with the rain recorded that day; routes avoid red hotspots and closed streets.`;
+  }
+  if (m) syncMlView(m);
+  else if (mlAutoShown) {  // left the ML modes: take down the ward colours they put up
+    const cb = document.querySelector('[data-layer="mlWards"]');
+    if (cb) cb.checked = false;
+    map.removeLayer(layers.mlWards);
+    mlAutoShown = false;
+  }
 }
 
 function watchText(days) {
@@ -531,7 +628,7 @@ const ML_LABEL = { high: "High", medium: "Medium", low: "Low" };
 
 function popupHtml(h) {
   const basis = h.ml
-    ? `<div>ML risk <b>${ML_LABEL[h.ml.level]}</b> for ${esc(h.ml.ward)} ward today: ${(h.ml.prob * 100).toFixed(1)}% chance of a flood complaint (${h.ml.times_usual}× a typical day)</div>`
+    ? `<div>ML risk <b>${ML_LABEL[h.ml.level]}</b> for ${esc(h.ml.ward)} ward: ${h.ml.times_usual}× a typical day's risk of a flood complaint</div>`
     : `<div>Rain <b>${h.rain}</b> mm/h vs threshold <b>${h.threshold}</b> mm/h</div>`;
   return `<h3>${esc(h.name)}</h3>
     <div><b style="color:${STATUS[h.status].color}">${STATUS[h.status].label}</b> · ${KIND[h.kind] || ""}</div>
@@ -560,8 +657,16 @@ function renderHotspotMarkers(d) {
   if (selected && markers[selected]) markers[selected].openPopup();
 }
 
+const spotRenderer = L.canvas({ padding: 0.5 });
+
 function renderZones(d) {
   layers.zones.clearLayers();
+  // Flood-prone streets (Stage 1) in High wards = closed (red), in Medium wards = slowed (amber); ML days only.
+  for (const p of d.street_spots || []) {
+    const c = css(p.status === "red" ? "--red" : "--amber");
+    L.circle([p.lat, p.lon], { radius: 60, renderer: spotRenderer, color: c, weight: 0.6, fillColor: c,
+      fillOpacity: p.status === "red" ? 0.45 : 0.25, interactive: false }).addTo(layers.zones);
+  }
   if (!d.zones) return;
   L.geoJSON(d.zones, {
     style: (f) => {
@@ -575,18 +680,33 @@ function renderZones(d) {
 function renderRoutes(d) {
   layers.routes.clearLayers();
   layers.endpoints.clearLayers();
-  const { usual, safe } = d.route;
+  const { usual, safe, options = [] } = d.route;
   const detour = usual && safe && usual.crosses.length;
-  if (usual) {
-    L.polyline(usual.latlon, { color: css("--route-usual"), weight: 5, opacity: detour ? 0.75 : 0.9, dashArray: detour ? "2 10" : null, lineCap: "round" })
+  if (usual && detour) {
+    L.polyline(usual.latlon, { color: css("--route-usual"), weight: 5, opacity: 0.75, dashArray: "2 10", lineCap: "round" })
       .bindTooltip(`Usual route · ${usual.min} min · ${usual.km} km`, { sticky: true })
       .addTo(layers.routes);
   }
-  if (detour) {
-    L.polyline(safe.latlon, { color: "#fff", weight: 10, opacity: 0.9, lineCap: "round" }).addTo(layers.routes);
-    L.polyline(safe.latlon, { color: css("--route-safe"), weight: 6, opacity: 1, lineCap: "round" })
-      .bindTooltip(`Suggested route · ${safe.min} min · ${safe.km} km`, { sticky: true })
+  // Route options, thicker the more drivers they carry; the busiest drawn last (on top).
+  const order = options.map((o, i) => i).sort((a, b) => options[a].share - options[b].share);
+  for (const i of order) {
+    const o = options[i];
+    const used = o.share >= 0.03;
+    const c = css(OPTION_COLOR[i]);
+    const w = used ? 4 + 6 * o.share : 3;
+    if (used) L.polyline(o.latlon, { color: "#fff", weight: w + 4, opacity: 0.85, lineCap: "round" }).addTo(layers.routes);
+    L.polyline(o.latlon, { color: c, weight: w, opacity: used ? 1 : 0.55, dashArray: used ? null : "6 8", lineCap: "round" })
+      .bindTooltip(`Route ${o.label} · ${Math.round(o.share * 100)}% of drivers · ${Math.round(o.min_split)} min`, { sticky: true })
       .addTo(layers.routes);
+    const mid = o.latlon[Math.floor(o.latlon.length * (0.35 + 0.15 * i))];
+    if (mid) {
+      L.marker(mid, { icon: L.divIcon({ className: "", iconSize: [20, 20], iconAnchor: [10, 10],
+        html: `<div class="route-label" style="background:${c}">${o.label}</div>` }), interactive: false, zIndexOffset: 500 })
+        .addTo(layers.routes);
+    }
+  }
+  if (!options.length && usual) {
+    L.polyline(usual.latlon, { color: css("--route-usual"), weight: 5, opacity: 0.9, lineCap: "round" }).addTo(layers.routes);
   }
   const pin = (cls, letter) => L.divIcon({ className: "", iconSize: [26, 26], iconAnchor: [13, 26], html: `<div class="pin ${cls}"><span>${letter}</span></div>` });
   const o = meta.places.find((p) => p.name === state.origin);
@@ -594,8 +714,8 @@ function renderRoutes(d) {
   L.marker([o.lat, o.lon], { icon: pin("a", "A"), zIndexOffset: 1000 }).bindTooltip(esc(o.name)).addTo(layers.endpoints);
   L.marker([t.lat, t.lon], { icon: pin("b", "B"), zIndexOffset: 1000 }).bindTooltip(esc(t.name)).addTo(layers.endpoints);
 
-  if (fitPending && usual) {
-    const pts = usual.latlon.concat(safe ? safe.latlon : []);
+  if (fitPending && usual && usual.latlon.length > 1) {
+    const pts = usual.latlon.concat(...options.map((o) => o.latlon));
     const wide = matchMedia("(min-width: 1101px)").matches;
     map.fitBounds(L.latLngBounds(pts), wide ? { paddingTopLeft: [380, 90], paddingBottomRight: [420, 40] } : { padding: [24, 24] });
     fitPending = false;
@@ -632,27 +752,65 @@ function routeCard(kind, r, extra = "") {
   </div>`;
 }
 
+// Route options A / B / C: colour per option, the share of drivers sent on it, minutes at that split.
+const OPTION_COLOR = ["--route-safe", "--route-b", "--route-c"];
+
+function splitHtml(route) {
+  const { options, split } = route;
+  if (!options?.length) return "";
+  const many = split.routes_used > 1;
+  const head = many
+    ? `<div class="split-head"><b>${Math.round(split.min_split)} min</b><span>for everyone, spread over ${split.routes_used} routes</span></div>
+       <p class="split-sub">If all ${split.demand.toLocaleString("en-IN")} drivers took Route A: ${Math.round(split.min_all_first)} min.</p>`
+    : `<div class="split-head"><b>${Math.round(split.min_split)} min</b><span>everyone fits on Route A</span></div>
+       <p class="split-sub">${split.demand ? "Raise the number of drivers to see the traffic spread." : "Set how many drivers make this trip."}</p>`;
+  const rows = options.map((o, i) => {
+    const pct = Math.round(o.share * 100);
+    const risk = o.crosses.length ? `<div class="crosses">${o.crosses.map(hotspotPill).join("")}</div>` : "";
+    return `<div class="opt ${pct < 3 ? "unused" : ""}">
+      <span class="opt-tag" style="background:var(${OPTION_COLOR[i]})">${o.label}</span>
+      <div class="opt-main">
+        <div class="opt-line"><b>${Math.round(o.min_split)} min</b><span>${o.km} km · ${o.min} min when empty</span><em>${pct}%</em></div>
+        <div class="opt-bar"><i style="width:${pct}%;background:var(${OPTION_COLOR[i]})"></i></div>
+        ${risk}
+      </div>
+    </div>`;
+  }).join("");
+  return `<section class="split-card">${head}${rows}
+    <p class="split-note">Shares are where no driver could arrive sooner by switching, with roads slowing as they fill
+      (BPR congestion, lanes from OpenStreetMap). Only these drivers are counted.</p></section>`;
+}
+
 function renderRouteTab(d) {
   const { usual, safe } = d.route;
   let html = "";
   if (!usual) {
     html = `<div class="callout bad">${ICON.bad}<div>No road route between these places.</div></div>`;
-  } else if (!usual.crosses.length) {
-    html = `<div class="callout ok">${ICON.ok}<div><b>Your usual route is clear.</b><br>It avoids every flagged hotspot.</div></div>${routeCard("usual", usual)}`;
   } else if (!safe) {
     html = `<div class="callout bad">${ICON.bad}<div><b>No dry route right now.</b><br>Every option crosses a red zone. Consider delaying the trip.</div></div>${routeCard("usual", usual)}`;
   } else {
-    const delta = safe.min - usual.min;
-    html = `<div class="callout bad">${ICON.bad}<div><b>Your usual route crosses ${usual.crosses.length} flood-risk hotspot${usual.crosses.length > 1 ? "s" : ""}.</b><br>Take the suggested route instead.</div></div>
-      ${routeCard("safe", { ...safe, crosses: [] }, `<span class="delta">${delta > 0 ? "+" : ""}${delta} min</span>`)}
-      ${routeCard("usual", usual)}`;
+    const n = usual.crosses.length;
+    const z = d.route.inside_red_zone || {};
+    const where = z.end && z.start ? `Both your start and destination are inside red flood zones (${esc(z.start)}, ${esc(z.end)})`
+      : z.end ? `Your destination is inside the red flood zone at ${esc(z.end)}`
+        : z.start ? `Your start is inside the red flood zone at ${esc(z.start)}` : "";
+    const callout = safe.fallback
+      ? `<div class="callout bad">${ICON.bad}<div><b>No fully dry route.</b><br>${where
+        ? `${where}, so the last stretch can't be avoided. These routes keep the rest of the trip as dry as possible; drive carefully or delay the trip.`
+        : "Every way in crosses a closed flood-prone stretch. These routes cross the fewest; drive carefully or delay the trip."}</div></div>`
+      : where
+        ? `<div class="callout bad">${ICON.bad}<div><b>${where}.</b><br>The routes below keep the rest of the trip dry; expect water near the ${z.end ? "end" : "start"}.</div></div>`
+        : n
+        ? `<div class="callout bad">${ICON.bad}<div><b>Your usual route crosses ${n} flood-risk ${n > 1 ? "areas" : "area"}.</b><br>Use the routes below; drivers are spread so the detour doesn't jam.</div></div>`
+        : `<div class="callout ok">${ICON.ok}<div><b>Your usual route is clear.</b><br>It avoids every flagged area.</div></div>`;
+    html = callout + splitHtml(d.route) + (n ? routeCard("usual", usual) : "");
   }
   const watching = d.hotspots.filter((h) => h.watch.length);
   if (watching.length) {
     html += `<div class="callout watch">${ICON.eye}<div><b>Watch: ${watching.length} hotspot${watching.length > 1 ? "s" : ""} may flood in the next 1–3 days.</b><br>
       A heads-up, not a warning. Forecasts this far out change between runs.</div></div>`;
   }
-  $("tab-route").innerHTML = html;
+  $("route-body").innerHTML = html;
 }
 
 function renderHotspotTab(d) {

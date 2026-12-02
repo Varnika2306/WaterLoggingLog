@@ -5,9 +5,10 @@
 import json
 import sys
 import time
-from typing import Optional
+from typing import Literal, Optional
 
 import geopandas as gpd
+import numpy as np
 import lightgbm as lgb
 import pandas as pd
 import requests
@@ -15,11 +16,12 @@ import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sklearn.metrics import roc_auc_score
 
 import config
 from pipeline import rain as rainfeed
+from pipeline import traffic
 from pipeline.risk import DrainModel, rule_baseline
 from pipeline.routing import PLACES, Router
 
@@ -89,8 +91,13 @@ def ml_live_rows():
         bst, meta, static = live_model()
         today = pd.Timestamp.now(tz="Asia/Kolkata").normalize().tz_localize(None)
         dates = [today + pd.Timedelta(days=k) for k in range(LIVE_DAYS)]
-        rows = live_features.live_rows(live_hourly(sorted(static.cell.unique())), static, dates)
+        hourly = live_hourly(sorted(static.cell.unique()))
+        _, filled = live_features.fill_gaps(hourly)  # live_rows fills them; count them for the dashboard
+        rows = live_features.live_rows(hourly, static, dates)
+        if rows.empty:
+            raise HTTPException(503, "ML forecast unavailable: the forecast came back incomplete")
         rows["prob"] = bst.predict(rows[live_features.FEATURES])
+        _live["gaps_filled"] = filled
         lv = meta["risk_levels"]
         rows["level"] = live_features.risk_level(rows.prob.to_numpy(), lv["high"], lv["medium"], rows.rain_3d.to_numpy())
         rows["day"] = (rows.date - today).dt.days
@@ -109,18 +116,66 @@ def hotspot_wards():
     return _live["hs_ward"]
 
 
+def street_risk():
+    """Stage 1 flood-prone street spots, matched to the router's road segments once."""
+    if "street" not in _live:
+        from pipeline.street_risk import StreetRisk
+        _live["street"] = StreetRisk(router.edges)
+    return _live["street"]
+
+
+def ml_day_levels(q):
+    """Ward levels for the day the route is planned on. Returns ({day: {ward: (level, prob)}}, the day,
+    the base rate for "x times a typical day", and a description of the source)."""
+    if q.mode == "replay":  # leak-free Model E on a past test day (recorded rain)
+        days, dates = ml_tables()
+        date = q.ml_date or DEFAULT_REPLAY_DAY
+        d = days[days.date == date]
+        if d.empty:
+            raise HTTPException(404, f"no ML predictions for {date}; test days run {dates['min']} to {dates['max']}")
+        by_day = {0: {w: (ml_level(p), float(p)) for w, p in zip(d.ward, d.prob)}}
+        return by_day, 0, float(days.prob.mean()), {"source": "replay", "date": date,
+                                                     "model": "leak-free Stage 2 (replay, recorded rain)"}
+    try:  # live model on the Open-Meteo forecast
+        rows, fetched = ml_live_rows()
+    except HTTPException:
+        raise
+    except Exception as e:  # keep the demo alive without network
+        raise HTTPException(503, f"ML forecast unavailable: {e.__class__.__name__}")
+    by_day = {}
+    for r in rows.itertuples():
+        by_day.setdefault(int(r.day), {})[r.ward] = (r.level, float(r.prob))
+    day = min(max(q.ml_day, 0), max(by_day))
+    _, meta, _ = live_model()
+    date = rows[rows.day == day].date.iloc[0].strftime("%Y-%m-%d")
+    return by_day, day, meta["n_train_positive"] / meta["n_train_rows"], {
+        "source": "live", "day": day, "label": DAY_LABELS[day], "date": date, "model": "live forecast model",
+        "fetched_at": time.strftime("%H:%M", time.localtime(fetched)), "gaps_filled": _live.get("gaps_filled", 0)}
+
+
+MAX_BLOCKAGE = 0.95  # a drain 100% blocked has a flood threshold of 0, i.e. rain / 0: treat as 95%
+
+
 class Query(BaseModel):
-    mode: str = "scenario"            # "scenario" | "live"
-    risk_source: str = "physics"      # live mode only: "physics" thresholds or the "ml" ward model
-    rain_today: float = 30
-    rain_later: float = 0
-    later_day: int = 2
+    mode: Literal["scenario", "live", "replay"] = "scenario"  # replay = a past test day, ML
+    risk_source: Literal["physics", "ml"] = "physics"         # live mode only
+    ml_day: int = Field(0, ge=0, le=3)                         # live ML: 0 = today .. 3 days ahead
+    ml_date: Optional[str] = Field(None, max_length=10)        # replay: YYYY-MM-DD, Jan 2024 - Jun 2025
+    demand: int = Field(2500, ge=0, le=10000)                  # drivers per hour making this trip
+    rain_today: float = Field(30, ge=0, le=300)                # mm/h
+    rain_later: float = Field(0, ge=0, le=300)
+    later_day: int = Field(2, ge=1, le=3)
     correct_bias: bool = True
-    blockage: float = 0.2
+    blockage: float = Field(0.2, ge=0, le=1)
     culvert: Optional[str] = None
-    culvert_blockage: float = 0.9
+    culvert_blockage: float = Field(0.9, ge=0, le=1)
     origin: str = "Koramangala (Forum)"
     dest: str = "Marathahalli"
+
+    @field_validator("blockage", "culvert_blockage")
+    @classmethod
+    def cap_blockage(cls, v):
+        return min(v, MAX_BLOCKAGE)
 
 
 @app.get("/api/meta")
@@ -131,7 +186,15 @@ def meta():
         "places": [{"name": k, "lat": v[0], "lon": v[1]} for k, v in PLACES.items()],
         "culverts": [{"id": k, "label": v[2]} for k, v in culverts.items()],
         "bias_factor": bias_factor(),
+        "replay": replay_dates(),
     }
+
+
+def replay_dates():
+    try:
+        return ml_tables()[1]
+    except HTTPException:
+        return None  # no ML outputs on this machine: the "Past storm" mode stays unavailable
 
 
 @app.get("/api/drains")
@@ -143,6 +206,8 @@ def drains():
 def assess(q: Query):
     if q.origin not in PLACES or q.dest not in PLACES:
         raise HTTPException(400, "unknown place")
+    if q.origin == q.dest:
+        raise HTTPException(400, "start and destination are the same: pick a different destination")
     blockage = {"default": q.blockage}
     blocked = None
     if q.culvert:
@@ -169,6 +234,8 @@ def assess(q: Query):
             "daily_peaks": [{"day": k, "max_mm_h": round(max(v[k][0] for v in fc.values()) * factor, 1)}
                             for k in range(1 + len(OUTLOOK_DAYS))],
         }
+    elif q.mode == "replay":
+        rain, outlook = 0.0, {}  # the ML model sets every level; physics is not used on replay days
     else:
         rain = q.rain_today
         outlook = {q.later_day: q.rain_later} if q.rain_later > 0 else {}
@@ -176,35 +243,39 @@ def assess(q: Query):
     a = model.assess(rain, blockage)
     watch = model.watch_days(outlook, blockage)
 
-    # ML mode: each hotspot takes its ward's level from the live model (High = red, Medium = amber), and
-    # "watch" means its ward is High on one of the next 3 days. Hotspots outside the wards keep physics.
-    ml, ml_info = {}, None
-    if q.mode == "live" and q.risk_source == "ml":
-        try:
-            rows, fetched = ml_live_rows()
-        except HTTPException:
-            raise
-        except Exception as e:  # keep the demo alive without network
-            raise HTTPException(503, f"ML forecast unavailable: {e.__class__.__name__}")
-        by = {(r.day, r.ward): (r.level, float(r.prob)) for r in rows.itertuples()}
-        _, meta, _ = live_model()
-        base_rate = meta["n_train_positive"] / meta["n_train_rows"]
+    # ML mode (live forecast with "ML model", or a replay day): each hotspot takes its ward's level for the
+    # chosen day (High = red, Medium = amber); "watch" = its ward is High on a later forecast day. On top of
+    # the hotspots, the Stage 1 flood-prone streets in High wards are closed and in Medium wards slowed.
+    ml, ml_info, street, spots = {}, None, None, []
+    if q.mode == "replay" or (q.mode == "live" and q.risk_source == "ml"):
+        by_day, day, base_rate, ml_info = ml_day_levels(q)
+        today = by_day[day]
         for hid, ward in hotspot_wards().items():
-            if ward and (0, ward) in by:
-                level, prob = by[(0, ward)]
+            if ward and ward in today:
+                level, prob = today[ward]
                 ml[hid] = {"ward": ward, "level": level, "prob": round(prob, 4), "times_usual": round(prob / base_rate, 1)}
-                watch[hid] = [k for k in OUTLOOK_DAYS if by.get((k, ward), ("low",))[0] == "high"]
+                watch[hid] = [k - day for k in sorted(by_day) if k > day and by_day[k].get(ward, ("low",))[0] == "high"]
         a = a.copy()
         a["status"] = [ML_STATUS[ml[h]["level"]] if h in ml else str(s) for h, s in zip(a.id, a.status)]
-        ml_info = {"fetched_at": time.strftime("%H:%M", time.localtime(fetched)),
-                   "hotspots_in_wards": len(ml), "hotspots_total": len(a)}
+        sr = street_risk()
+        b, s, spots = sr.for_levels({w: lv for w, (lv, _) in today.items()})
+        street = {"blocked": b, "slow": s, "edge_ward": sr.edge_ward}
+        ml_info |= {"hotspots_in_wards": len(ml), "hotspots_total": len(a),
+                    "high_wards": sum(lv == "high" for lv, _ in today.values()),
+                    "medium_wards": sum(lv == "medium" for lv, _ in today.values()),
+                    "street_spots_red": sum(p["status"] == "red" for p in spots),
+                    "street_spots_amber": sum(p["status"] == "amber" for p in spots)}
 
-    res = router.route(PLACES[q.origin], PLACES[q.dest], a)
+    res = router.route(PLACES[q.origin], PLACES[q.dest], a, street)
     cf = model.clear_first(blockage, top=6)
 
+    def finite(x, cap=999.0):  # JSON has no inf/NaN; a threshold of ~0 must not break the response
+        return round(float(np.clip(np.nan_to_num(x, nan=0.0, posinf=cap), -cap, cap)), 2)
+
     hotspots = [{
-        "id": h.id, "name": h.name, "lat": h.lat, "lon": h.lon, "kind": h.kind, "status": str(h.status),
-        "rain": round(h.rain_mm_h, 1), "threshold": round(h.i_crit_mm_h, 1), "ratio": round(h.load_ratio, 2),
+        "id": h.id, "name": h.name, "lat": h.lat, "lon": h.lon, "kind": h.kind,
+        "status": str(h.status) if str(h.status) in ("red", "amber", "green") else "red",
+        "rain": finite(h.rain_mm_h), "threshold": finite(h.i_crit_mm_h), "ratio": finite(h.load_ratio),
         "bottleneck": h.bottleneck_label, "capacity_source": h.capacity_source, "watch": watch[h.id],
         "ml": ml.get(h.id),
     } for h in a.itertuples()]
@@ -212,7 +283,19 @@ def assess(q: Query):
 
     def route_json(r):
         return None if r is None else {"latlon": r["latlon"], "km": round(r["km"], 1),
-                                       "min": round(r["min"]), "crosses": r["crosses"]}
+                                       "min": round(r["min"]), "crosses": r["crosses"],
+                                       "fallback": r.get("fallback", False)}
+
+    # Spread the drivers over the safe options (Wardrop equilibrium with BPR congestion, pipeline/traffic.py)
+    options, split = [], None
+    if res["options"]:
+        demand = q.demand
+        shares, minutes, all_first = traffic.split(router.g, [o["edges"] for o in res["options"]], demand)
+        options = [route_json(o) | {"label": "ABC"[i], "share": round(float(sh), 3), "min_split": round(float(m), 1)}
+                   for i, (o, sh, m) in enumerate(zip(res["options"], shares, minutes))]
+        used = [o for o in options if o["share"] >= 0.03]
+        split = {"demand": demand, "min_all_first": round(float(all_first), 1),
+                 "min_split": round(max(o["min_split"] for o in used), 1), "routes_used": len(used)}
 
     zones = json.loads(res["zones"].to_crs("EPSG:4326").to_json()) if res["zones"] is not None else None
     return {
@@ -220,12 +303,14 @@ def assess(q: Query):
         "counts": {s: sum(h["status"] == s for h in hotspots) for s in ("red", "amber", "green")},
         "watch_count": sum(bool(h["watch"]) for h in hotspots),
         "rule_alerts": int(sum(rule_baseline(h["rain"]) for h in hotspots)),
-        "route": {"usual": route_json(res["usual"]), "safe": route_json(res["safe"])},
+        "route": {"usual": route_json(res["usual"]), "safe": route_json(res["safe"]), "options": options, "split": split,
+                  "inside_red_zone": res["inside_red_zone"]},
         "zones": zones,
         "blocked_segment": blocked,
         "clear_first": [] if cf.empty else cf.drop(columns="segment").to_dict("records"),
         "forecast": forecast_info,
         "ml": ml_info,
+        "street_spots": spots,
     }
 
 
@@ -239,6 +324,7 @@ def ml_live():
     except Exception as e:
         raise HTTPException(503, f"ML forecast unavailable: {e.__class__.__name__}")
     _, meta, _ = live_model()
+    base_rate = meta["n_train_positive"] / meta["n_train_rows"]
     zones = rows.drop_duplicates("ward").set_index("ward").zone
     days = []
     for day, g in rows.groupby("day"):
@@ -248,7 +334,10 @@ def ml_live():
             "summary": {"high_risk_wards": int((g.level == "high").sum()),
                         "medium_risk_wards": int((g.level == "medium").sum()),
                         "max_rain_mm": round(float(g.rain.max()), 1)},
+            # The live model's probabilities run about half the 2024-25 complaint rate (complaints rose after
+            # training), so the dashboard shows "x times a typical day" (same scale as training), not a %.
             "wards": [{"ward": r.ward, "zone": zones[r.ward], "prob_stage2": round(float(r.prob), 4),
+                       "times_usual": round(float(r.prob) / base_rate, 1),
                        "risk_level": r.level, "rain_mm": round(float(r.rain), 1),
                        "rain_3d_mm": round(float(r.rain_3d), 1), "actual_complaint": None} for r in g.itertuples()],
         })
@@ -257,6 +346,7 @@ def ml_live():
              for m in meta["test_metrics"] if str(m.get("rain_source", "")).startswith("forecast")]
     return {"model": "Live LightGBM: forecast rain, season, ward terrain and ward flood history",
             "fetched_at": time.strftime("%H:%M", time.localtime(fetched)),
+            "gaps_filled": _live.get("gaps_filled", 0),
             "levels": meta["risk_levels"], "skill": skill, "days": days}
 
 
