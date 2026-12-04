@@ -1,0 +1,181 @@
+export type RiskStatus = "red" | "amber" | "green";
+export type RiskLevel = "high" | "medium" | "low";
+export type AssessMode = "scenario" | "live" | "replay";
+export type RiskSource = "physics" | "ml";
+
+export interface Place {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+export interface CulvertOption {
+  id: string;
+  label: string;
+}
+
+export interface ReplayDates {
+  min: string;
+  max: string;
+  n_days: number;
+  test_auc: number | null;
+  test_within_day_auc: number | null;
+  flood_days: { date: string; wards_reported: number }[];
+}
+
+export interface MetaResponse {
+  hotspots: { id: string; name: string; lat: number; lon: number; kind: string }[];
+  places: Place[];
+  culverts: CulvertOption[];
+  bias_factor: number;
+  replay: ReplayDates | null;
+}
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  places: number;
+}
+
+export interface AssessQuery {
+  mode: AssessMode;
+  risk_source?: RiskSource;
+  ml_day?: number;
+  ml_date?: string | null;
+  demand?: number;
+  rain_today?: number;
+  rain_later?: number;
+  later_day?: number;
+  correct_bias?: boolean;
+  blockage?: number;
+  origin?: string;
+  dest?: string;
+  origin_coords?: [number, number] | null;
+  dest_coords?: [number, number] | null;
+}
+
+export interface RoutePath {
+  latlon: [number, number][];
+  km: number;
+  min: number;
+  crosses: string[];
+  fallback?: boolean;
+}
+
+export interface RouteOption extends RoutePath {
+  label: string;
+  share: number;
+  min_split: number;
+}
+
+export interface RouteSplit {
+  demand: number;
+  min_all_first: number;
+  min_split: number;
+  routes_used: number;
+}
+
+export interface HotspotAssessment {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  kind: string;
+  status: RiskStatus;
+  rain: number;
+  threshold: number;
+  ratio: number;
+  bottleneck: string;
+  capacity_source: string;
+  watch: number[];
+  ml?: {
+    ward: string;
+    level: RiskLevel;
+    prob: number;
+    times_usual: number;
+  } | null;
+}
+
+export interface StreetSpot {
+  lat: number;
+  lon: number;
+  ward: string;
+  status: "red" | "amber";
+  risk?: number;
+}
+
+export interface AssessResponse {
+  hotspots: HotspotAssessment[];
+  counts: { red: number; amber: number; green: number };
+  watch_count: number;
+  rule_alerts: number;
+  route: {
+    usual: RoutePath | null;
+    safe: RoutePath | null;
+    options: RouteOption[];
+    split: RouteSplit | null;
+    inside_red_zone: boolean;
+  };
+  forecast: {
+    factor: number;
+    fetched_at: string;
+    peak_raw_mm_h: number;
+    peak_hotspot: string;
+    peak_time: string | null;
+    daily_peaks: { day: number; max_mm_h: number }[];
+  } | null;
+  ml: {
+    source: string;
+    date: string;
+    label?: string;
+    model: string;
+    high_wards?: number;
+    medium_wards?: number;
+    street_spots_red?: number;
+    street_spots_amber?: number;
+  } | null;
+  street_spots: StreetSpot[];
+}
+
+export interface WardRisk {
+  ward: string;
+  zone: string;
+  prob_stage2: number;
+  times_usual?: number;
+  risk_level: RiskLevel;
+  rain_mm: number;
+  rain_3d_mm: number;
+  actual_complaint: number | null;
+}
+
+export interface MlLiveResponse {
+  model: string;
+  fetched_at: string;
+  days: {
+    day: number;
+    label: string;
+    date: string;
+    summary: {
+      high_risk_wards: number;
+      medium_risk_wards: number;
+      max_rain_mm: number;
+    };
+    wards: WardRisk[];
+  }[];
+}
+
+export interface MlReplayResponse {
+  date: string;
+  model: string;
+  dates: ReplayDates;
+  summary: {
+    n_wards: number;
+    high_risk_wards: number;
+    medium_risk_wards: number;
+    actual_flood_wards: number;
+    high_wards_reported: number;
+    day_auc: number | null;
+    city_street_day_auc_combined: number;
+  };
+  wards: WardRisk[];
+}

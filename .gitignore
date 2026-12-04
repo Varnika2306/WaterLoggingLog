@@ -1,5 +1,7 @@
 .venv/
 venv/
+mobile/node_modules/
+mobile/.expo/
 __pycache__/
 data/raw/
 data/processed/

@@ -3,9 +3,10 @@
     .venv\\Scripts\\python server.py      -> http://localhost:8000
 """
 import json
+import os
 import sys
 import time
-from typing import Literal, Optional
+from typing import Literal, Optional, Tuple
 
 import geopandas as gpd
 import numpy as np
@@ -14,6 +15,7 @@ import pandas as pd
 import requests
 import uvicorn
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -39,6 +41,18 @@ _forecast = {"at": 0.0, "data": None}
 _wards_geojson = None
 
 app = FastAPI(title="Bengaluru Waterlogging Early-Warning")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/health")
+def health():
+    """Lightweight connectivity check for desktop and Expo mobile clients."""
+    return {"status": "ok", "service": "waterlogging-engine", "places": len(PLACES)}
 
 
 def bias_factor():
@@ -171,6 +185,8 @@ class Query(BaseModel):
     culvert_blockage: float = Field(0.9, ge=0, le=1)
     origin: str = "Koramangala (Forum)"
     dest: str = "Marathahalli"
+    origin_coords: Optional[Tuple[float, float]] = None        # optional [lat, lon] for mobile GPS
+    dest_coords: Optional[Tuple[float, float]] = None          # optional [lat, lon] for custom destination
 
     @field_validator("blockage", "culvert_blockage")
     @classmethod
@@ -202,11 +218,23 @@ def drains():
     return json.loads((config.OUT_DIR / "drain_graph_edges.geojson").read_text())
 
 
+def _resolve_point(name: str, coords: Optional[Tuple[float, float]], label: str) -> Tuple[float, float]:
+    if coords is not None:
+        lat, lon = float(coords[0]), float(coords[1])
+        b = config.BBOX
+        if not (b["south"] <= lat <= b["north"] and b["west"] <= lon <= b["east"]):
+            raise HTTPException(400, f"{label} coordinates are outside Bengaluru coverage area")
+        return (lat, lon)
+    if name not in PLACES:
+        raise HTTPException(400, f"unknown {label} place")
+    return PLACES[name]
+
+
 @app.post("/api/assess")
 def assess(q: Query):
-    if q.origin not in PLACES or q.dest not in PLACES:
-        raise HTTPException(400, "unknown place")
-    if q.origin == q.dest:
+    origin_pt = _resolve_point(q.origin, q.origin_coords, "origin")
+    dest_pt = _resolve_point(q.dest, q.dest_coords, "destination")
+    if abs(origin_pt[0] - dest_pt[0]) < 1e-4 and abs(origin_pt[1] - dest_pt[1]) < 1e-4:
         raise HTTPException(400, "start and destination are the same: pick a different destination")
     blockage = {"default": q.blockage}
     blocked = None
@@ -266,7 +294,7 @@ def assess(q: Query):
                     "street_spots_red": sum(p["status"] == "red" for p in spots),
                     "street_spots_amber": sum(p["status"] == "amber" for p in spots)}
 
-    res = router.route(PLACES[q.origin], PLACES[q.dest], a, street)
+    res = router.route(origin_pt, dest_pt, a, street)
     cf = model.clear_first(blockage, top=6)
 
     def finite(x, cap=999.0):  # JSON has no inf/NaN; a threshold of ~0 must not break the response
@@ -451,4 +479,6 @@ def index():
 app.mount("/", StaticFiles(directory=WEB), name="web")
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = int(os.environ.get("PORT", "8000"))
+    uvicorn.run(app, host=host, port=port)
