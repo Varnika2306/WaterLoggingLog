@@ -9,6 +9,21 @@ export interface Place {
   lon: number;
 }
 
+export interface GeoResult {
+  name: string;
+  subtitle: string;
+  lat: number;
+  lon: number;
+}
+
+export interface SelectedPlace {
+  name: string;
+  subtitle?: string;
+  lat?: number;
+  lon?: number;
+  isGps?: boolean;
+}
+
 export interface CulvertOption {
   id: string;
   label: string;
@@ -58,6 +73,8 @@ export interface RoutePath {
   latlon: [number, number][];
   km: number;
   min: number;
+  fuel_l?: number;
+  fuel_inr?: number;
   crosses: string[];
   fallback?: boolean;
 }

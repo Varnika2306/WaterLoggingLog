@@ -1,21 +1,27 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import MapView, { Circle, Marker, Polyline } from "react-native-maps";
 import { Ionicons } from "@expo/vector-icons";
-import { AssessMode, AssessResponse, Place } from "../types";
+import { fetchGeocode } from "../api";
+import { AssessMode, AssessResponse, GeoResult, Place, SelectedPlace } from "../types";
 import { ThemePalette } from "../theme";
 
 interface Props {
   theme: ThemePalette;
+  baseUrl: string;
   places: Place[];
+  recentPlaces: GeoResult[];
   assess: AssessResponse | null;
   loading: boolean;
   error: string | null;
@@ -27,12 +33,11 @@ interface Props {
   onChangeRainToday: (mm: number) => void;
   demand: number;
   onChangeDemand: (v: number) => void;
-  origin: string;
-  dest: string;
-  useGps: boolean;
+  originPlace: SelectedPlace;
+  destPlace: SelectedPlace;
   gpsCoords: [number, number] | null;
-  onSelectOrigin: (name: string, gps: boolean) => void;
-  onSelectDest: (name: string) => void;
+  onSelectOrigin: (p: SelectedPlace) => void;
+  onSelectDest: (p: SelectedPlace) => void;
   onSwap: () => void;
   onRequestGps: () => void;
   onRetry: () => void;
@@ -54,10 +59,49 @@ const DEMAND_PRESETS = [
 ];
 
 export default function RouteScreen(props: Props) {
-  const { theme, places, assess, loading, error } = props;
+  const { theme, places, recentPlaces, assess, loading, error } = props;
   const mapRef = useRef<MapView>(null);
   const [pickerFor, setPickerFor] = useState<"origin" | "dest" | null>(null);
   const [sheetExpanded, setSheetExpanded] = useState(true);
+
+  // Google Maps-style live search state
+  const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<GeoResult[]>([]);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pickerFor === null) {
+      setQuery("");
+      setSearchResults([]);
+      setSearchErr(null);
+      return;
+    }
+    const q = query.trim();
+    if (q.length < 2) {
+      setSearchResults([]);
+      setSearchErr(null);
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    setSearchErr(null);
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetchGeocode(props.baseUrl, q, 10);
+        if (!cancelled) setSearchResults(res.results);
+      } catch (e: any) {
+        if (!cancelled) setSearchErr(e?.message || "Search failed");
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 320);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [query, pickerFor, props.baseUrl]);
 
   useEffect(() => {
     if (!assess?.route?.usual || !mapRef.current) return;
@@ -72,11 +116,18 @@ export default function RouteScreen(props: Props) {
     }
     if (pts.length >= 2) {
       mapRef.current.fitToCoordinates(pts, {
-        edgePadding: { top: 150, right: 32, bottom: 210, left: 32 },
+        edgePadding: { top: 155, right: 32, bottom: 220, left: 32 },
         animated: true,
       });
     }
-  }, [assess?.route?.usual?.km, assess?.route?.safe?.km, props.origin, props.dest, props.useGps]);
+  }, [
+    assess?.route?.usual?.km,
+    assess?.route?.safe?.km,
+    props.originPlace.name,
+    props.originPlace.lat,
+    props.destPlace.name,
+    props.destPlace.lat,
+  ]);
 
   const routeColors = [theme.routeA, theme.routeB, theme.routeC];
   const usual = assess?.route?.usual ?? null;
@@ -87,15 +138,43 @@ export default function RouteScreen(props: Props) {
 
   const statusBanner = (() => {
     if (!usual) return { color: theme.red, text: "No road route found between these points." };
-    if (!usual.crosses.length) return { color: theme.green, text: "Usual route is clear of flagged hotspots." };
+    if (!usual.crosses.length) {
+      return {
+        color: theme.green,
+        text: `Usual route is clear · ${usual.km} km · ${usual.min} min${usual.fuel_inr ? ` · ~₹${usual.fuel_inr} fuel` : ""}`,
+      };
+    }
     if (!safe) return { color: theme.red, text: "No dry detour available — consider delaying trip." };
-    if (safe.fallback) return { color: theme.amber, text: "Fallback route — minimizes red-zone crossings." };
-    const delta = safe.min - usual.min;
+    const extraMin = safe.min - usual.min;
+    const extraFuel =
+      safe.fuel_inr !== undefined && usual.fuel_inr !== undefined
+        ? safe.fuel_inr - usual.fuel_inr
+        : null;
+    const fuelPart = extraFuel !== null ? ` · ${extraFuel >= 0 ? "+" : ""}₹${extraFuel} fuel` : "";
+    if (safe.fallback) {
+      return {
+        color: theme.amber,
+        text: `Practical low-risk route (${safe.km} km, ${extraMin >= 0 ? "+" : ""}${extraMin} min${fuelPart}) — avoids major detours`,
+      };
+    }
     return {
       color: theme.green,
-      text: `Detour avoids ${usual.crosses.length} flood zone${usual.crosses.length > 1 ? "s" : ""} (${delta >= 0 ? "+" : ""}${delta} min free-flow)`,
+      text: `Detour avoids ${usual.crosses.length} flood spot${usual.crosses.length > 1 ? "s" : ""} (${safe.km} km, ${extraMin >= 0 ? "+" : ""}${extraMin} min${fuelPart})`,
     };
   })();
+
+  const handlePickResult = (item: GeoResult) => {
+    const picked: SelectedPlace = {
+      name: item.name,
+      subtitle: item.subtitle,
+      lat: item.lat,
+      lon: item.lon,
+      isGps: false,
+    };
+    if (pickerFor === "origin") props.onSelectOrigin(picked);
+    else props.onSelectDest(picked);
+    setPickerFor(null);
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
@@ -108,7 +187,7 @@ export default function RouteScreen(props: Props) {
               <Circle
                 key={`z-${h.id}`}
                 center={{ latitude: h.lat, longitude: h.lon }}
-                radius={h.status === "red" ? 300 : 200}
+                radius={h.status === "red" ? 180 : 140}
                 strokeColor={h.status === "red" ? theme.red : theme.amber}
                 fillColor={h.status === "red" ? "rgba(220,38,38,0.16)" : "rgba(217,119,6,0.16)"}
                 strokeWidth={1.2}
@@ -121,7 +200,7 @@ export default function RouteScreen(props: Props) {
             <Circle
               key={`sp-${i}`}
               center={{ latitude: sp.lat, longitude: sp.lon }}
-              radius={65}
+              radius={60}
               strokeColor={sp.status === "red" ? theme.red : theme.amber}
               fillColor={sp.status === "red" ? "rgba(220,38,38,0.28)" : "rgba(217,119,6,0.22)"}
               strokeWidth={1}
@@ -164,13 +243,23 @@ export default function RouteScreen(props: Props) {
           />
         ))}
 
-        {/* Live GPS marker */}
-        {props.useGps && props.gpsCoords && (
-          <Marker
-            coordinate={{ latitude: props.gpsCoords[0], longitude: props.gpsCoords[1] }}
-            title="My Location"
-            pinColor={theme.accent}
-          />
+        {/* Start (A) & Destination (B) pins */}
+        {usual && usual.latlon.length > 0 && (
+          <>
+            <Marker
+              coordinate={{ latitude: usual.latlon[0][0], longitude: usual.latlon[0][1] }}
+              title={`Start: ${props.originPlace.name}`}
+              pinColor={theme.accent}
+            />
+            <Marker
+              coordinate={{
+                latitude: usual.latlon[usual.latlon.length - 1][0],
+                longitude: usual.latlon[usual.latlon.length - 1][1],
+              }}
+              title={`Destination: ${props.destPlace.name}`}
+              pinColor={theme.routeC}
+            />
+          </>
         )}
       </MapView>
 
@@ -210,8 +299,11 @@ export default function RouteScreen(props: Props) {
             >
               <Text style={[styles.badgeA, { backgroundColor: theme.accent }]}>A</Text>
               <Text numberOfLines={1} style={[styles.placeText, { color: theme.text }]}>
-                {props.useGps ? "My Location (GPS)" : props.origin}
+                {props.originPlace.isGps
+                  ? `GPS · ${props.originPlace.name}`
+                  : props.originPlace.name}
               </Text>
+              <Ionicons name="search" size={14} color={theme.muted} />
             </Pressable>
             <Pressable
               onPress={() => setPickerFor("dest")}
@@ -219,8 +311,9 @@ export default function RouteScreen(props: Props) {
             >
               <Text style={[styles.badgeB, { backgroundColor: theme.text, color: theme.surface }]}>B</Text>
               <Text numberOfLines={1} style={[styles.placeText, { color: theme.text }]}>
-                {props.dest}
+                {props.destPlace.name}
               </Text>
+              <Ionicons name="search" size={14} color={theme.muted} />
             </Pressable>
           </View>
           <Pressable
@@ -231,7 +324,6 @@ export default function RouteScreen(props: Props) {
           </Pressable>
         </View>
 
-        {/* Sub-controls for Scenario or Live ML Day */}
         {props.mode === "scenario" && (
           <View style={styles.chipRow}>
             {[0, 30, 50, 75].map((mm) => {
@@ -285,10 +377,7 @@ export default function RouteScreen(props: Props) {
 
       {/* Bottom Summary & Congestion Control Sheet */}
       <View style={[styles.bottomCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <Pressable
-          onPress={() => setSheetExpanded((v) => !v)}
-          style={styles.sheetHeader}
-        >
+        <Pressable onPress={() => setSheetExpanded((v) => !v)} style={styles.sheetHeader}>
           <View style={styles.countsRow}>
             <Text style={[styles.countPill, { color: theme.red }]}>
               ● {assess?.counts.red ?? "–"} Red
@@ -312,20 +401,32 @@ export default function RouteScreen(props: Props) {
         </Pressable>
 
         {error && (
-          <Pressable onPress={props.onRetry} style={[styles.banner, { borderLeftColor: theme.red, backgroundColor: theme.surface2 }]}>
+          <Pressable
+            onPress={props.onRetry}
+            style={[styles.banner, { borderLeftColor: theme.red, backgroundColor: theme.surface2 }]}
+          >
             <Text style={[styles.bannerText, { color: theme.red }]}>{error} (Tap to retry)</Text>
           </Pressable>
         )}
 
         {sheetExpanded && assess && (
           <View style={styles.sheetBody}>
-            <View style={[styles.banner, { borderLeftColor: statusBanner.color, backgroundColor: theme.surface2 }]}>
+            <View
+              style={[
+                styles.banner,
+                { borderLeftColor: statusBanner.color, backgroundColor: theme.surface2 },
+              ]}
+            >
               <Text style={[styles.bannerText, { color: theme.text }]}>{statusBanner.text}</Text>
             </View>
 
-            {/* Congestion Control (Wardrop Equilibrium Split) */}
             {split && options.length > 0 && (
-              <View style={[styles.congestionBox, { borderColor: theme.border, backgroundColor: theme.surface2 }]}>
+              <View
+                style={[
+                  styles.congestionBox,
+                  { borderColor: theme.border, backgroundColor: theme.surface2 },
+                ]}
+              >
                 <View style={styles.congHead}>
                   <Text style={[styles.congTitle, { color: theme.text }]}>
                     Traffic Split ({split.routes_used} route{split.routes_used > 1 ? "s" : ""})
@@ -350,7 +451,9 @@ export default function RouteScreen(props: Props) {
                           },
                         ]}
                       >
-                        <Text style={[styles.chipText, { color: active ? theme.accent : theme.muted }]}>
+                        <Text
+                          style={[styles.chipText, { color: active ? theme.accent : theme.muted }]}
+                        >
                           {dp.label}
                         </Text>
                       </Pressable>
@@ -364,14 +467,19 @@ export default function RouteScreen(props: Props) {
                       key={opt.label}
                       style={[
                         styles.optBadge,
-                        { borderColor: routeColors[idx % routeColors.length], backgroundColor: theme.surface },
+                        {
+                          borderColor: routeColors[idx % routeColors.length],
+                          backgroundColor: theme.surface,
+                        },
                       ]}
                     >
-                      <Text style={[styles.optLbl, { color: routeColors[idx % routeColors.length] }]}>
-                        Route {opt.label}
+                      <Text
+                        style={[styles.optLbl, { color: routeColors[idx % routeColors.length] }]}
+                      >
+                        Route {opt.label} · {Math.round(opt.share * 100)}%
                       </Text>
                       <Text style={[styles.optVal, { color: theme.text }]}>
-                        {Math.round(opt.share * 100)}% · {opt.min_split}m
+                        {opt.km}km · {opt.min_split}m{opt.fuel_inr ? ` · ₹${opt.fuel_inr}` : ""}
                       </Text>
                     </View>
                   ))}
@@ -382,50 +490,161 @@ export default function RouteScreen(props: Props) {
         )}
       </View>
 
-      {/* Place Picker Modal */}
-      <Modal visible={pickerFor !== null} transparent animationType="slide">
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <View style={styles.modalHead}>
-              <Text style={[styles.modalTitle, { color: theme.text }]}>
-                Select {pickerFor === "origin" ? "Start Point" : "Destination"}
-              </Text>
-              <Pressable onPress={() => setPickerFor(null)}>
-                <Ionicons name="close" size={22} color={theme.muted} />
-              </Pressable>
+      {/* Google Maps-Style Address Search Modal */}
+      <Modal visible={pickerFor !== null} animationType="slide" onRequestClose={() => setPickerFor(null)}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={[styles.searchScreen, { backgroundColor: theme.bg }]}
+        >
+          <View
+            style={[
+              styles.searchHeader,
+              { backgroundColor: theme.surface, borderBottomColor: theme.border },
+            ]}
+          >
+            <Pressable onPress={() => setPickerFor(null)} style={styles.backBtn}>
+              <Ionicons name="arrow-back" size={22} color={theme.text} />
+            </Pressable>
+            <View
+              style={[
+                styles.searchInputWrap,
+                { backgroundColor: theme.surface2, borderColor: theme.border },
+              ]}
+            >
+              <Ionicons name="search" size={16} color={theme.muted} />
+              <TextInput
+                autoFocus
+                value={query}
+                onChangeText={setQuery}
+                placeholder={
+                  pickerFor === "origin"
+                    ? "Search start address in Bengaluru..."
+                    : "Search destination in Bengaluru..."
+                }
+                placeholderTextColor={theme.muted}
+                style={[styles.searchInput, { color: theme.text }]}
+                returnKeyType="search"
+              />
+              {searching ? (
+                <ActivityIndicator size="small" color={theme.accent} />
+              ) : query.length > 0 ? (
+                <Pressable onPress={() => setQuery("")}>
+                  <Ionicons name="close-circle" size={18} color={theme.muted} />
+                </Pressable>
+              ) : null}
             </View>
-            <ScrollView style={{ maxHeight: 360 }}>
-              {pickerFor === "origin" && (
-                <Pressable
-                  onPress={() => {
-                    props.onRequestGps();
-                    props.onSelectOrigin("My Location (GPS)", true);
-                    setPickerFor(null);
-                  }}
-                  style={[styles.modalItem, { borderBottomColor: theme.border }]}
-                >
-                  <Ionicons name="locate" size={16} color={theme.accent} style={{ marginRight: 8 }} />
-                  <Text style={[styles.modalItemText, { color: theme.accent, fontWeight: "600" }]}>
+          </View>
+
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.searchList}>
+            {/* GPS option when selecting start point */}
+            {pickerFor === "origin" && query.trim().length < 2 && (
+              <Pressable
+                onPress={() => {
+                  props.onRequestGps();
+                  props.onSelectOrigin({ name: "Locating...", isGps: true });
+                  setPickerFor(null);
+                }}
+                style={[styles.resultRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                <Ionicons name="locate" size={18} color={theme.accent} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.resultName, { color: theme.accent }]}>
                     My Location (Live GPS)
                   </Text>
-                </Pressable>
-              )}
-              {places.map((p) => (
-                <Pressable
-                  key={p.name}
-                  onPress={() => {
-                    if (pickerFor === "origin") props.onSelectOrigin(p.name, false);
-                    else props.onSelectDest(p.name);
-                    setPickerFor(null);
-                  }}
-                  style={[styles.modalItem, { borderBottomColor: theme.border }]}
-                >
-                  <Text style={[styles.modalItemText, { color: theme.text }]}>{p.name}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        </View>
+                  <Text style={[styles.resultSub, { color: theme.muted }]}>
+                    Use your phone&apos;s current coordinates
+                  </Text>
+                </View>
+              </Pressable>
+            )}
+
+            {/* Live Search Results */}
+            {query.trim().length >= 2 && (
+              <>
+                {searchErr && (
+                  <Text style={[styles.sectionNote, { color: theme.red }]}>{searchErr}</Text>
+                )}
+                {!searching && !searchErr && searchResults.length === 0 && (
+                  <Text style={[styles.sectionNote, { color: theme.muted }]}>
+                    No matching Bengaluru addresses found for &quot;{query.trim()}&quot;.
+                  </Text>
+                )}
+                {searchResults.map((item, idx) => (
+                  <Pressable
+                    key={`${item.name}-${idx}`}
+                    onPress={() => handlePickResult(item)}
+                    style={[
+                      styles.resultRow,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                  >
+                    <Ionicons name="location-outline" size={18} color={theme.muted} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.resultName, { color: theme.text }]}>{item.name}</Text>
+                      <Text numberOfLines={1} style={[styles.resultSub, { color: theme.muted }]}>
+                        {item.subtitle}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </>
+            )}
+
+            {/* Recent Searches (when search input is empty) */}
+            {query.trim().length < 2 && recentPlaces.length > 0 && (
+              <>
+                <Text style={[styles.sectionHdr, { color: theme.muted }]}>RECENT SEARCHES</Text>
+                {recentPlaces.map((item, idx) => (
+                  <Pressable
+                    key={`rec-${item.name}-${idx}`}
+                    onPress={() => handlePickResult(item)}
+                    style={[
+                      styles.resultRow,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                  >
+                    <Ionicons name="time-outline" size={18} color={theme.muted} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.resultName, { color: theme.text }]}>{item.name}</Text>
+                      <Text numberOfLines={1} style={[styles.resultSub, { color: theme.muted }]}>
+                        {item.subtitle}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </>
+            )}
+
+            {/* Popular Bengaluru Landmarks (when search input is empty) */}
+            {query.trim().length < 2 && (
+              <>
+                <Text style={[styles.sectionHdr, { color: theme.muted }]}>POPULAR BENGALURU SPOTS</Text>
+                {places.map((p) => (
+                  <Pressable
+                    key={p.name}
+                    onPress={() =>
+                      handlePickResult({
+                        name: p.name,
+                        subtitle: "Bengaluru landmark",
+                        lat: p.lat,
+                        lon: p.lon,
+                      })
+                    }
+                    style={[
+                      styles.resultRow,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                  >
+                    <Ionicons name="bookmark-outline" size={16} color={theme.muted} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.resultName, { color: theme.text }]}>{p.name}</Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </>
+            )}
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -545,34 +764,43 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 4,
     paddingVertical: 5,
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
     alignItems: "center",
   },
-  optLbl: { fontSize: 11, fontWeight: "700" },
-  optVal: { fontSize: 11, fontWeight: "500", marginTop: 1 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "flex-end",
-  },
-  modalCard: {
-    borderTopLeftRadius: 8,
-    borderTopRightRadius: 8,
-    borderWidth: 1,
-    padding: 14,
-  },
-  modalHead: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  modalTitle: { fontSize: 15, fontWeight: "700" },
-  modalItem: {
+  optLbl: { fontSize: 10, fontWeight: "700" },
+  optVal: { fontSize: 10, fontWeight: "500", marginTop: 1 },
+  searchScreen: { flex: 1, paddingTop: Platform.OS === "ios" ? 48 : 12 },
+  searchHeader: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 11,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
     borderBottomWidth: 1,
+    gap: 8,
   },
-  modalItemText: { fontSize: 14 },
+  backBtn: { padding: 4 },
+  searchInputWrap: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 8,
+  },
+  searchInput: { flex: 1, fontSize: 14, padding: 0 },
+  searchList: { padding: 12, gap: 6 },
+  sectionHdr: { fontSize: 11, fontWeight: "700", letterSpacing: 0.6, marginTop: 8, marginBottom: 2 },
+  sectionNote: { fontSize: 12, paddingVertical: 8 },
+  resultRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 5,
+    padding: 11,
+    gap: 10,
+  },
+  resultName: { fontSize: 14, fontWeight: "600" },
+  resultSub: { fontSize: 11, marginTop: 2 },
 });

@@ -2,6 +2,7 @@ import { NativeModules } from "react-native";
 import {
   AssessQuery,
   AssessResponse,
+  GeoResult,
   HealthResponse,
   MetaResponse,
   MlLiveResponse,
@@ -95,6 +96,22 @@ export function fetchMlLive(baseUrl: string): Promise<MlLiveResponse> {
 export function fetchMlReplay(baseUrl: string, date = "2025-05-19"): Promise<MlReplayResponse> {
   return requestJson<MlReplayResponse>(
     `${cleanUrl(baseUrl)}/api/ml_replay?date=${encodeURIComponent(date)}`
+  );
+}
+
+export function fetchGeocode(baseUrl: string, q: string, limit = 8): Promise<{ results: GeoResult[] }> {
+  return requestJson<{ results: GeoResult[] }>(
+    `${cleanUrl(baseUrl)}/api/geocode?q=${encodeURIComponent(q)}&limit=${limit}`,
+    undefined,
+    12000
+  );
+}
+
+export function fetchReverseGeocode(baseUrl: string, lat: number, lon: number): Promise<GeoResult> {
+  return requestJson<GeoResult>(
+    `${cleanUrl(baseUrl)}/api/reverse?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lon))}`,
+    undefined,
+    8000
   );
 }
 

@@ -56,6 +56,124 @@ def health():
     return {"status": "ok", "service": "waterlogging-engine", "places": len(PLACES)}
 
 
+_geo_cache = {}
+_GEO_HEADERS = {"User-Agent": "WaterLoggingLog-RVCE/1.0 (Bengaluru flood routing demo)"}
+
+
+def _in_bbox(lat: float, lon: float) -> bool:
+    b = config.BBOX
+    return b["south"] <= lat <= b["north"] and b["west"] <= lon <= b["east"]
+
+
+@app.get("/api/geocode")
+def geocode(q: str, limit: int = 8):
+    """Search any Bengaluru address, road, or landmark via OpenStreetMap Photon (Nominatim fallback)."""
+    query = q.strip()
+    if len(query) < 2:
+        return {"results": []}
+    limit = max(1, min(limit, 15))
+    key = (query.lower(), limit)
+    if key in _geo_cache:
+        return {"results": _geo_cache[key]}
+
+    results = []
+    seen = set()
+
+    def add_item(name: str, subtitle: str, lat: float, lon: float):
+        if not _in_bbox(lat, lon):
+            return
+        dedup = (name.lower(), round(lat, 3), round(lon, 3))
+        if dedup in seen:
+            return
+        seen.add(dedup)
+        results.append({"name": name, "subtitle": subtitle, "lat": round(lat, 6), "lon": round(lon, 6)})
+
+    # 1. Instant local matches from built-in Bengaluru landmarks
+    ql = query.lower()
+    for name, (lat, lon) in PLACES.items():
+        if ql in name.lower():
+            add_item(name, "Bengaluru landmark", lat, lon)
+
+    # 2. Photon (fast OSM autocomplete) bounded to Bengaluru BBOX
+    b = config.BBOX
+    bbox_str = f"{b['west']},{b['south']},{b['east']},{b['north']}"
+    try:
+        r = requests.get(
+            "https://photon.komoot.io/api/",
+            params={"q": query, "bbox": bbox_str, "lat": 12.9716, "lon": 77.5946, "limit": limit},
+            headers=_GEO_HEADERS,
+            timeout=6,
+        )
+        if r.ok:
+            for feat in r.json().get("features", []):
+                lon, lat = feat["geometry"]["coordinates"]
+                p = feat.get("properties", {})
+                name = p.get("name") or p.get("street") or p.get("locality") or p.get("district")
+                if not name:
+                    continue
+                parts = [p.get(k) for k in ("street", "locality", "district", "suburb", "city") if p.get(k) and p.get(k) != name]
+                subtitle = ", ".join(dict.fromkeys(parts[:3])) or "Bengaluru"
+                add_item(name, subtitle, float(lat), float(lon))
+    except Exception:
+        pass
+
+    # 3. Nominatim fallback if Photon returned too few results
+    if len(results) < 3:
+        try:
+            r = requests.get(
+                "https://nominatim.openstreetmap.org/search",
+                params={
+                    "q": f"{query}, Bengaluru",
+                    "format": "jsonv2",
+                    "bounded": 1,
+                    "viewbox": f"{b['west']},{b['north']},{b['east']},{b['south']}",
+                    "limit": limit,
+                },
+                headers=_GEO_HEADERS,
+                timeout=6,
+            )
+            if r.ok:
+                for item in r.json():
+                    lat, lon = float(item["lat"]), float(item["lon"])
+                    disp = item.get("display_name", "")
+                    parts = [s.strip() for s in disp.split(",") if s.strip()]
+                    name = item.get("name") or (parts[0] if parts else query)
+                    subtitle = ", ".join(parts[1:4]) if len(parts) > 1 else "Bengaluru"
+                    add_item(name, subtitle, lat, lon)
+        except Exception:
+            pass
+
+    out = results[:limit]
+    if len(_geo_cache) > 500:
+        _geo_cache.clear()
+    _geo_cache[key] = out
+    return {"results": out}
+
+
+@app.get("/api/reverse")
+def reverse_geocode(lat: float, lon: float):
+    """Turn GPS [lat, lon] into a readable Bengaluru street/area name."""
+    if not _in_bbox(lat, lon):
+        return {"name": "Outside Bengaluru", "subtitle": f"{lat:.4f}, {lon:.4f}", "lat": lat, "lon": lon}
+    try:
+        r = requests.get(
+            "https://photon.komoot.io/reverse",
+            params={"lat": lat, "lon": lon},
+            headers=_GEO_HEADERS,
+            timeout=5,
+        )
+        if r.ok:
+            feats = r.json().get("features", [])
+            if feats:
+                p = feats[0].get("properties", {})
+                name = p.get("name") or p.get("street") or p.get("locality") or p.get("district") or "My Location"
+                parts = [p.get(k) for k in ("locality", "district", "suburb") if p.get(k) and p.get(k) != name]
+                return {"name": name, "subtitle": ", ".join(dict.fromkeys(parts[:2])) or "Bengaluru", "lat": lat, "lon": lon}
+    except Exception:
+        pass
+    return {"name": "My Location", "subtitle": f"{lat:.4f}, {lon:.4f}", "lat": lat, "lon": lon}
+
+
 def bias_factor():
     f = config.OUT_DIR / "backtest_rain_bias.csv"
     return round(float(pd.read_csv(f).ratio.median()), 1) if f.exists() else 1.0
