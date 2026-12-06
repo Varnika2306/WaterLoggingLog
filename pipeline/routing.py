@@ -21,16 +21,27 @@ from shapely.ops import transform as shp_transform
 import config
 from pipeline import osm
 
-RED_RADIUS_M = 300
-AMBER_RADIUS_M = 200
-AMBER_PENALTY = 4.0
+RED_RADIUS_M = 180
+AMBER_RADIUS_M = 140
+AMBER_PENALTY = 3.0
+# Multi-factor generalized cost: combines travel time + distance/fuel so high-speed ring-road
+# loops don't look "cheap". At ~12 km/L and ₹102/L petrol (~₹8.5/km) vs ~₹6/min value of time,
+# 1 extra km costs ~1.4 equivalent minutes (84 s/km).
+FUEL_L_PER_KM = 1.0 / 12.0   # typical Bengaluru urban car (~12 km/L)
+FUEL_INR_PER_L = 102.0       # Bengaluru petrol price (₹/L)
+DIST_COST_S_PER_M = 0.084    # 84 s per km (~1.4 min/km equivalent fuel + wear cost)
+
 # Alternative routes for spreading traffic (Router.alternatives)
 MAX_OPTIONS = 3
 ALT_TRIES = 10
-ALT_PENALTY = 1.5
-MAX_OVERLAP = 0.6
-MAX_SLOWDOWN = 1.6
-FALLBACK_RED_PENALTY = 10.0  # no dry route: red segments this slow instead of closed (25 made 30 km detours for the same 1 red crossing)
+ALT_PENALTY = 1.45
+MAX_OVERLAP = 0.65
+MAX_ALT_SLOWDOWN = 1.35      # alternative B/C must stay within 1.35x of best safe route (time & km)
+MAX_DETOUR_KM_RATIO = 1.45   # never detour more than +45% distance (or +3 km on short trips)
+MAX_DETOUR_KM_SLACK = 3.0
+MAX_DETOUR_MIN_RATIO = 1.50  # never detour more than +50% time (or +6 min on short trips)
+MAX_DETOUR_MIN_SLACK = 6.0
+FALLBACK_RED_PENALTY = 3.5   # soft-penalty cost when hard-blocking forces an unreasonable detour
 
 # Preset places for the demo (lat, lon)
 PLACES = {
@@ -85,16 +96,20 @@ class Router:
         slow = set(hit[hit.status == "amber"].index) - blocked
         return blocked, slow
 
+    def _edge_base_cost(self, d):
+        """Generalized time + fuel/distance cost in equivalent seconds."""
+        return d["travel_time"] + d["length"] * DIST_COST_S_PER_M
+
     def _path(self, s, t, blocked=frozenset(), slow=frozenset(), heavy=frozenset(), extra=None):
-        """Fastest path avoiding `blocked`; `slow`, `heavy` and the per-segment `extra` multipliers raise
-        a segment's cost (used to steer alternative routes away from ones already found)."""
+        """Lowest generalized-cost path (time + fuel/distance + flood risk) avoiding `blocked`."""
         def weight(u, v, data):
             best = None
             for k, d in data.items():
                 if (u, v, k) in blocked:
                     continue
                 e = (u, v, k)
-                w = d["travel_time"] * (FALLBACK_RED_PENALTY if e in heavy else AMBER_PENALTY if e in slow else 1.0)
+                risk_mult = FALLBACK_RED_PENALTY if e in heavy else AMBER_PENALTY if e in slow else 1.0
+                w = self._edge_base_cost(d) * risk_mult
                 if extra:
                     w *= extra.get(e, 1.0)
                 best = w if best is None or w < best else best
@@ -126,19 +141,34 @@ class Router:
             line = shp_transform(_to_utm, LineString(coords))
             crosses = [f"{z.name} ({z.status})" for z in zones.itertuples() if line.intersects(z.geometry)]
         crosses += [f"Flood-prone streets, {w} ({s})" for w, s in street_hits.items()]
-        return {"latlon": [(lat, lon) for lon, lat in coords], "km": length / 1000,
-                "min": time / 60, "crosses": crosses, "edges": self._edges(path)}
+        km = length / 1000
+        minutes = time / 60
+        fuel_l = km * FUEL_L_PER_KM
+        return {
+            "latlon": [(lat, lon) for lon, lat in coords],
+            "km": km,
+            "min": minutes,
+            "fuel_l": round(fuel_l, 2),
+            "fuel_inr": round(fuel_l * FUEL_INR_PER_L),
+            "crosses": crosses,
+            "edges": self._edges(path),
+        }
 
     def _edges(self, path):
-        """The (u, v, key) segments a node path uses (the fastest of parallel segments)."""
-        return [(u, v, min(self.g[u][v], key=lambda k: self.g[u][v][k]["travel_time"]))
+        """The (u, v, key) segments a node path uses (lowest generalized cost of parallel segments)."""
+        return [(u, v, min(self.g[u][v], key=lambda k: self._edge_base_cost(self.g[u][v][k])))
                 for u, v in zip(path[:-1], path[1:])]
 
-    def alternatives(self, s, t, blocked, slow, heavy=frozenset()):
-        """Up to MAX_OPTIONS safe routes that differ from each other, best first. After each route is
-        found its segments cost ALT_PENALTY times more, pushing the next search onto other roads. A
-        candidate is kept if it shares at most MAX_OVERLAP of its length with every kept route and is
-        at most MAX_SLOWDOWN times slower than the best one (free-flow)."""
+    def _within_detour_cap(self, km, minutes, usual_km, usual_min):
+        """Reject absurd city-circumference detours relative to the usual route."""
+        max_km = max(usual_km * MAX_DETOUR_KM_RATIO, usual_km + MAX_DETOUR_KM_SLACK)
+        max_min = max(usual_min * MAX_DETOUR_MIN_RATIO, usual_min + MAX_DETOUR_MIN_SLACK)
+        return km <= max_km and minutes <= max_min
+
+    def alternatives(self, s, t, blocked, slow, heavy=frozenset(), usual_km=None, usual_min=None):
+        """Up to MAX_OPTIONS practical safe routes that differ from each other, best first.
+        Every kept route must satisfy BOTH distance and time detour caps relative to the usual
+        route and relative to the best safe route, preventing city-circumference loops."""
         kept, extra = [], {}
         for _ in range(ALT_TRIES):
             path = self._path(s, t, blocked, slow, heavy, extra)
@@ -146,24 +176,48 @@ class Router:
                 break
             edges = self._edges(path)
             length = {e: self.g.edges[e]["length"] for e in edges}
-            minutes = sum(self.g.edges[e]["travel_time"] for e in edges) / 60
+            km = sum(length.values()) / 1000.0
+            minutes = sum(self.g.edges[e]["travel_time"] for e in edges) / 60.0
             total = sum(length.values()) or 1.0
-            if not kept or (minutes <= MAX_SLOWDOWN * kept[0][1] and all(
-                    sum(l for e, l in length.items() if e in k_edges) / total <= MAX_OVERLAP for _, _, k_edges in kept)):
-                kept.append((path, minutes, set(edges)))
+
+            within_usual = (
+                usual_km is None
+                or usual_min is None
+                or self._within_detour_cap(km, minutes, usual_km, usual_min)
+            )
+            within_best = (
+                not kept
+                or (
+                    minutes <= MAX_ALT_SLOWDOWN * kept[0][1]
+                    and km <= MAX_ALT_SLOWDOWN * kept[0][2]
+                    and all(
+                        sum(l for e, l in length.items() if e in k_edges) / total <= MAX_OVERLAP
+                        for _, _, _, k_edges in kept
+                    )
+                )
+            )
+            if within_usual and within_best:
+                kept.append((path, minutes, km, set(edges)))
                 if len(kept) == MAX_OPTIONS:
                     break
+            elif not kept and not within_usual:
+                # Even the shortest hard-blocked detour exceeds the sanity cap -> bail to soft fallback
+                break
             for e in edges:
                 extra[e] = extra.get(e, 1.0) * ALT_PENALTY
-        return [p for p, _, _ in kept]
+        return [p for p, _, _, _ in kept]
 
     def route(self, origin, dest, assessed, street=None):
-        """origin/dest: (lat, lon). Returns the usual fastest route and the flood-aware one.
+        """origin/dest: (lat, lon). Returns the usual route and practical flood-aware alternatives.
         street: optional {"blocked", "slow", "edge_ward"} from pipeline.street_risk, added to the
         hotspot zones (ML mode: flood-prone streets in High wards blocked, in Medium wards slowed)."""
         s, t = self.nearest_node(*origin), self.nearest_node(*dest)
         zones = self.zones(assessed)
         usual = self._path(s, t)
+        usual_desc = self._describe(usual, zones, street) if usual else None
+        u_km = usual_desc["km"] if usual_desc else None
+        u_min = usual_desc["min"] if usual_desc else None
+
         blocked, slow = self._affected(zones)
         if street:
             blocked = blocked | street["blocked"]
@@ -173,15 +227,22 @@ class Router:
         ends = set(self.g.out_edges(s, keys=True)) | set(self.g.in_edges(t, keys=True))
         slow = slow | (blocked & ends)
         blocked = blocked - ends
-        # Several different safe routes, so the traffic can be spread (pipeline/traffic.py).
-        paths, fallback = self.alternatives(s, t, blocked, slow), False
+
+        # Several practical safe routes within the distance/time detour cap (pipeline/traffic.py).
+        paths, fallback = self.alternatives(s, t, blocked, slow, usual_km=u_km, usual_min=u_min), False
         if not paths and blocked and usual:
-            # No fully dry route: give the least risky ones, red streets allowed but very slow.
-            paths, fallback = self.alternatives(s, t, frozenset(), slow, heavy=blocked), True
+            # Hard-blocking had no practical detour within the time/fuel guardrail:
+            # use soft graded penalties so the route minimizes flood exposure without looping around the city.
+            paths = self.alternatives(s, t, frozenset(), slow, heavy=blocked, usual_km=u_km, usual_min=u_min)
+            if not paths:
+                # Final safety net: return at most the single best soft-penalty route (never invent bloated B/C)
+                p0 = self._path(s, t, frozenset(), slow, heavy=blocked)
+                paths = [p0] if p0 else [usual]
+            fallback = True
         options = [self._describe(p, zones, street) | {"fallback": fallback} for p in paths]
         return {
             "zones": zones,
-            "usual": self._describe(usual, zones, street) if usual else None,
+            "usual": usual_desc,
             "safe": options[0] if options else None,
             "options": options,
             "blocked_segments": len(blocked),

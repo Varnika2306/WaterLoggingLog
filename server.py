@@ -314,9 +314,15 @@ def assess(q: Query):
     order = (lambda h: -(h["ml"]["prob"] if h["ml"] else -1)) if ml else (lambda h: -h["ratio"])
 
     def route_json(r):
-        return None if r is None else {"latlon": r["latlon"], "km": round(r["km"], 1),
-                                       "min": round(r["min"]), "crosses": r["crosses"],
-                                       "fallback": r.get("fallback", False)}
+        return None if r is None else {
+            "latlon": r["latlon"],
+            "km": round(r["km"], 1),
+            "min": round(r["min"]),
+            "fuel_l": r.get("fuel_l"),
+            "fuel_inr": r.get("fuel_inr"),
+            "crosses": r["crosses"],
+            "fallback": r.get("fallback", False),
+        }
 
     # Spread the drivers over the safe options (Wardrop equilibrium with BPR congestion, pipeline/traffic.py)
     options, split = [], None
