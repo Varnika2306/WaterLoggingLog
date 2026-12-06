@@ -11,9 +11,9 @@ import {
   TextInput,
   View,
 } from "react-native";
-import MapView, { Circle, Marker, Polyline } from "react-native-maps";
+import MapView, { Circle, Marker, Polyline, Region } from "react-native-maps";
 import { Ionicons } from "@expo/vector-icons";
-import { fetchGeocode } from "../api";
+import { fetchGeocode, fetchReverseGeocode } from "../api";
 import { AssessMode, AssessResponse, GeoResult, Place, SelectedPlace } from "../types";
 import { ThemePalette } from "../theme";
 
@@ -70,6 +70,67 @@ export default function RouteScreen(props: Props) {
   const [searchResults, setSearchResults] = useState<GeoResult[]>([]);
   const [searchErr, setSearchErr] = useState<string | null>(null);
 
+  // Pin-drop ("Choose on map") state
+  const [pinTarget, setPinTarget] = useState<"origin" | "dest" | null>(null);
+  const [pinCoords, setPinCoords] = useState<{ latitude: number; longitude: number }>({
+    latitude: BENGALURU_REGION.latitude,
+    longitude: BENGALURU_REGION.longitude,
+  });
+  const [pinLabel, setPinLabel] = useState<string>("Move map to place pin");
+  const [pinSub, setPinSub] = useState<string>("");
+  const [reversingPin, setReversingPin] = useState(false);
+  const currentRegionRef = useRef<Region>(BENGALURU_REGION);
+
+  const reversePinAt = (lat: number, lon: number) => {
+    setReversingPin(true);
+    fetchReverseGeocode(props.baseUrl, lat, lon)
+      .then((res) => {
+        setPinLabel(res.name || "Dropped Pin");
+        setPinSub(res.subtitle || `${lat.toFixed(4)}, ${lon.toFixed(4)}`);
+      })
+      .catch(() => {
+        setPinLabel("Dropped Pin");
+        setPinSub(`${lat.toFixed(4)}, ${lon.toFixed(4)}`);
+      })
+      .finally(() => setReversingPin(false));
+  };
+
+  const enterPinMode = (target: "origin" | "dest", coord?: { latitude: number; longitude: number }) => {
+    const startPt = coord ?? {
+      latitude: currentRegionRef.current.latitude,
+      longitude: currentRegionRef.current.longitude,
+    };
+    setPickerFor(null);
+    setPinTarget(target);
+    setPinCoords(startPt);
+    if (coord && mapRef.current) {
+      mapRef.current.animateToRegion(
+        {
+          latitude: coord.latitude,
+          longitude: coord.longitude,
+          latitudeDelta: Math.min(currentRegionRef.current.latitudeDelta, 0.04),
+          longitudeDelta: Math.min(currentRegionRef.current.longitudeDelta, 0.04),
+        },
+        250
+      );
+    }
+    reversePinAt(startPt.latitude, startPt.longitude);
+  };
+
+  const confirmPin = () => {
+    if (!pinTarget) return;
+    const picked: SelectedPlace = {
+      name: pinLabel || "Dropped Pin",
+      subtitle: pinSub || "Bengaluru",
+      lat: pinCoords.latitude,
+      lon: pinCoords.longitude,
+      isGps: false,
+    };
+    if (pinTarget === "origin") props.onSelectOrigin(picked);
+    else props.onSelectDest(picked);
+    setPinTarget(null);
+  };
+
   useEffect(() => {
     if (pickerFor === null) {
       setQuery("");
@@ -104,7 +165,7 @@ export default function RouteScreen(props: Props) {
   }, [query, pickerFor, props.baseUrl]);
 
   useEffect(() => {
-    if (!assess?.route?.usual || !mapRef.current) return;
+    if (pinTarget || !assess?.route?.usual || !mapRef.current) return;
     const pts = assess.route.usual.latlon.map(([lat, lon]) => ({
       latitude: lat,
       longitude: lon,
@@ -178,7 +239,39 @@ export default function RouteScreen(props: Props) {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
-      <MapView ref={mapRef} style={StyleSheet.absoluteFill} initialRegion={BENGALURU_REGION}>
+      <MapView
+        ref={mapRef}
+        style={StyleSheet.absoluteFill}
+        initialRegion={BENGALURU_REGION}
+        onRegionChangeComplete={(reg) => {
+          currentRegionRef.current = reg;
+          if (pinTarget) {
+            setPinCoords({ latitude: reg.latitude, longitude: reg.longitude });
+            reversePinAt(reg.latitude, reg.longitude);
+          }
+        }}
+        onPress={(e) => {
+          if (pinTarget && e.nativeEvent?.coordinate) {
+            const c = e.nativeEvent.coordinate;
+            setPinCoords(c);
+            mapRef.current?.animateToRegion(
+              {
+                latitude: c.latitude,
+                longitude: c.longitude,
+                latitudeDelta: currentRegionRef.current.latitudeDelta,
+                longitudeDelta: currentRegionRef.current.longitudeDelta,
+              },
+              200
+            );
+            reversePinAt(c.latitude, c.longitude);
+          }
+        }}
+        onLongPress={(e) => {
+          if (e.nativeEvent?.coordinate) {
+            enterPinMode(pinTarget ?? "dest", e.nativeEvent.coordinate);
+          }
+        }}
+      >
         {/* Hotspot flood zones */}
         {props.showZones &&
           assess?.hotspots
@@ -263,7 +356,21 @@ export default function RouteScreen(props: Props) {
         )}
       </MapView>
 
-      {/* Top Floating Controls */}
+      {/* Fixed Center Crosshair Pin when in Choose-on-Map mode */}
+      {pinTarget && (
+        <View pointerEvents="none" style={styles.centerPinWrap}>
+          <Ionicons
+            name="location"
+            size={40}
+            color={pinTarget === "origin" ? theme.accent : theme.routeC}
+            style={styles.centerPinIcon}
+          />
+          <View style={styles.centerPinDot} />
+        </View>
+      )}
+
+      {/* Top Floating Controls (hidden while dropping a pin) */}
+      {!pinTarget && (
       <View style={[styles.topCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <View style={[styles.segmented, { borderColor: theme.border, backgroundColor: theme.surface2 }]}>
           {(
@@ -374,8 +481,76 @@ export default function RouteScreen(props: Props) {
           </View>
         )}
       </View>
+      )}
+
+      {/* Pin-Drop Confirmation Bar */}
+      {pinTarget && (
+        <View style={[styles.pinBar, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={styles.pinBarTop}>
+            <View style={[styles.segmented, { flex: 1, borderColor: theme.border, backgroundColor: theme.surface2 }]}>
+              <Pressable
+                onPress={() => setPinTarget("origin")}
+                style={[styles.segBtn, pinTarget === "origin" && { backgroundColor: theme.surface }]}
+              >
+                <Text style={[styles.segText, { color: pinTarget === "origin" ? theme.accent : theme.muted }]}>
+                  Start (A)
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setPinTarget("dest")}
+                style={[styles.segBtn, pinTarget === "dest" && { backgroundColor: theme.surface }]}
+              >
+                <Text style={[styles.segText, { color: pinTarget === "dest" ? theme.routeC : theme.muted }]}>
+                  Destination (B)
+                </Text>
+              </Pressable>
+            </View>
+            <Pressable onPress={() => setPinTarget(null)} style={styles.backBtn}>
+              <Ionicons name="close" size={22} color={theme.muted} />
+            </Pressable>
+          </View>
+
+          <View style={styles.pinInfoRow}>
+            <Ionicons
+              name="location"
+              size={18}
+              color={pinTarget === "origin" ? theme.accent : theme.routeC}
+            />
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={[styles.resultName, { color: theme.text }]}>
+                {pinLabel}
+              </Text>
+              <Text numberOfLines={1} style={[styles.resultSub, { color: theme.muted }]}>
+                {pinSub || `${pinCoords.latitude.toFixed(4)}, ${pinCoords.longitude.toFixed(4)}`}
+              </Text>
+            </View>
+            {reversingPin && <ActivityIndicator size="small" color={theme.accent} />}
+          </View>
+
+          <View style={styles.pinActions}>
+            <Pressable
+              onPress={() => setPinTarget(null)}
+              style={[styles.pinCancelBtn, { borderColor: theme.border, backgroundColor: theme.surface2 }]}
+            >
+              <Text style={[styles.pinCancelTxt, { color: theme.text }]}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              onPress={confirmPin}
+              style={[
+                styles.pinConfirmBtn,
+                { backgroundColor: pinTarget === "origin" ? theme.accent : theme.routeC },
+              ]}
+            >
+              <Text style={styles.pinConfirmTxt}>
+                Set {pinTarget === "origin" ? "Start (A)" : "Destination (B)"}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
 
       {/* Bottom Summary & Congestion Control Sheet */}
+      {!pinTarget && (
       <View style={[styles.bottomCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <Pressable onPress={() => setSheetExpanded((v) => !v)} style={styles.sheetHeader}>
           <View style={styles.countsRow}>
@@ -489,6 +664,7 @@ export default function RouteScreen(props: Props) {
           </View>
         )}
       </View>
+      )}
 
       {/* Google Maps-Style Address Search Modal */}
       <Modal visible={pickerFor !== null} animationType="slide" onRequestClose={() => setPickerFor(null)}>
@@ -553,6 +729,22 @@ export default function RouteScreen(props: Props) {
                   </Text>
                   <Text style={[styles.resultSub, { color: theme.muted }]}>
                     Use your phone&apos;s current coordinates
+                  </Text>
+                </View>
+              </Pressable>
+            )}
+
+            {/* Choose on Map (Pin Drop) option */}
+            {query.trim().length < 2 && pickerFor && (
+              <Pressable
+                onPress={() => enterPinMode(pickerFor)}
+                style={[styles.resultRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                <Ionicons name="map-outline" size={18} color={theme.routeC} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.resultName, { color: theme.text }]}>Choose on map</Text>
+                  <Text style={[styles.resultSub, { color: theme.muted }]}>
+                    Pan or tap the map to drop a pin anywhere in Bengaluru
                   </Text>
                 </View>
               </Pressable>
@@ -803,4 +995,52 @@ const styles = StyleSheet.create({
   },
   resultName: { fontSize: 14, fontWeight: "600" },
   resultSub: { fontSize: 11, marginTop: 2 },
+  centerPinWrap: {
+    position: "absolute",
+    top: "50%",
+    left: "50%",
+    marginLeft: -20,
+    marginTop: -38,
+    alignItems: "center",
+  },
+  centerPinIcon: {
+    textShadowColor: "rgba(0,0,0,0.35)",
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 4,
+  },
+  centerPinDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    marginTop: -4,
+  },
+  pinBar: {
+    position: "absolute",
+    bottom: 12,
+    left: 12,
+    right: 12,
+    borderRadius: 6,
+    borderWidth: 1,
+    padding: 12,
+    gap: 10,
+  },
+  pinBarTop: { flexDirection: "row", alignItems: "center", gap: 8 },
+  pinInfoRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  pinActions: { flexDirection: "row", gap: 8 },
+  pinCancelBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  pinCancelTxt: { fontSize: 13, fontWeight: "600" },
+  pinConfirmBtn: {
+    flex: 2,
+    borderRadius: 4,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  pinConfirmTxt: { color: "#fff", fontSize: 13, fontWeight: "700" },
 });
