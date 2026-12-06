@@ -1,3 +1,4 @@
+import { NativeModules } from "react-native";
 import {
   AssessQuery,
   AssessResponse,
@@ -7,17 +8,42 @@ import {
   MlReplayResponse,
 } from "./types";
 
-export const DEFAULT_BASE_URL = "http://192.168.1.10:8000";
+export const FALLBACK_BASE_URL = "http://192.168.1.10:8000";
+
+function detectExpoHostUrl(): string {
+  try {
+    const scriptUrl: string | undefined = NativeModules?.SourceCode?.scriptURL;
+    if (scriptUrl) {
+      const match = scriptUrl.match(/^https?:\/\/([^:/]+)/i);
+      const host = match?.[1];
+      if (host && host !== "localhost" && host !== "127.0.0.1" && !host.endsWith(".exp.direct")) {
+        return `http://${host}:8000`;
+      }
+    }
+  } catch {
+    // ignore if unavailable
+  }
+  return FALLBACK_BASE_URL;
+}
+
+export const DEFAULT_BASE_URL = detectExpoHostUrl();
 
 function cleanUrl(base: string): string {
   return base.trim().replace(/\/+$/, "");
 }
 
-async function requestJson<T>(url: string, init?: RequestInit, timeoutMs = 15000): Promise<T> {
+async function requestJson<T>(url: string, init?: RequestInit, timeoutMs = 45000): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { ...init, signal: controller.signal });
+    const res = await fetch(url, {
+      ...init,
+      headers: {
+        "bypass-tunnel-reminder": "true",
+        ...(init?.headers || {}),
+      },
+      signal: controller.signal,
+    });
     if (!res.ok) {
       let detail = res.statusText;
       try {
@@ -31,7 +57,14 @@ async function requestJson<T>(url: string, init?: RequestInit, timeoutMs = 15000
     return (await res.json()) as T;
   } catch (err: any) {
     if (err?.name === "AbortError") {
-      throw new Error("Request timed out — check that server.py is running on this IP.");
+      throw new Error(
+        `Timed out reaching ${url}. Check that server.py is running and Windows Firewall allows port 8000.`
+      );
+    }
+    if (String(err?.message || "").toLowerCase().includes("network request failed")) {
+      throw new Error(
+        `Network blocked for ${url}. Make sure phone & laptop are on the same Wi-Fi (or use an HTTPS tunnel URL in Settings).`
+      );
     }
     throw err;
   } finally {
@@ -40,7 +73,7 @@ async function requestJson<T>(url: string, init?: RequestInit, timeoutMs = 15000
 }
 
 export function fetchHealth(baseUrl: string): Promise<HealthResponse> {
-  return requestJson<HealthResponse>(`${cleanUrl(baseUrl)}/api/health`, undefined, 5000);
+  return requestJson<HealthResponse>(`${cleanUrl(baseUrl)}/api/health`, undefined, 10000);
 }
 
 export function fetchMeta(baseUrl: string): Promise<MetaResponse> {

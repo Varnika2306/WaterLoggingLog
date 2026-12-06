@@ -4,6 +4,7 @@
 """
 import json
 import os
+import socket
 import sys
 import time
 from typing import Literal, Optional, Tuple
@@ -78,10 +79,13 @@ _live = {"at": 0.0, "rows": None}
 
 def live_model():
     if "bst" not in _live:
-        if not (LIVE_DIR / "live_model.txt").exists():
+        model_path = LIVE_DIR / "live_model.txt"
+        if not model_path.exists():
             raise HTTPException(404, "live model not found; run combined_models/live_model.py")
-        _live["bst"] = lgb.Booster(model_file=str(LIVE_DIR / "live_model.txt"))
-        _live["meta"] = json.loads((LIVE_DIR / "live_model.json").read_text())
+        # Normalize CRLF -> LF because Git on Windows can convert line endings and break LightGBM's parser.
+        model_str = model_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        _live["bst"] = lgb.Booster(model_str=model_str)
+        _live["meta"] = json.loads((LIVE_DIR / "live_model.json").read_text(encoding="utf-8"))
         _live["static"] = pd.read_csv(LIVE_DIR / "live_ward_static.csv")
     return _live["bst"], _live["meta"], _live["static"]
 
@@ -478,7 +482,36 @@ def index():
 
 app.mount("/", StaticFiles(directory=WEB), name="web")
 
+def _lan_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def warmup():
+    """Pre-load ML models, tables, and Stage 1 street risk at boot so the first mobile request is fast."""
+    t0 = time.time()
+    for name, fn in [
+        ("live_model", live_model),
+        ("ml_tables", ml_tables),
+        ("hotspot_wards", hotspot_wards),
+        ("street_risk", street_risk),
+    ]:
+        try:
+            fn()
+        except Exception as e:
+            print(f"[warmup] skipped {name}: {e}", flush=True)
+    print(f"[warmup] ready in {time.time() - t0:.1f}s", flush=True)
+
+
 if __name__ == "__main__":
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8000"))
+    warmup()
+    lan = _lan_ip()
+    print(f"\n  Desktop dashboard : http://localhost:{port}", flush=True)
+    print(f"  Mobile (Expo Go)  : http://{lan}:{port}\n", flush=True)
     uvicorn.run(app, host=host, port=port)

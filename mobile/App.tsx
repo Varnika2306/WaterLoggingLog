@@ -7,6 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import {
   DEFAULT_BASE_URL,
+  FALLBACK_BASE_URL,
   fetchMeta,
   fetchMlLive,
   fetchMlReplay,
@@ -54,12 +55,14 @@ function MainApp() {
 
   const theme = darkMode ? DARK_THEME : LIGHT_THEME;
 
-  // Load persisted settings on boot
+  // Load persisted settings on boot (ignore old placeholder if we auto-detected a real LAN IP)
   useEffect(() => {
     (async () => {
       try {
         const savedUrl = await AsyncStorage.getItem(STORAGE_URL);
-        if (savedUrl) setBaseUrl(savedUrl);
+        if (savedUrl && !(savedUrl === FALLBACK_BASE_URL && DEFAULT_BASE_URL !== FALLBACK_BASE_URL)) {
+          setBaseUrl(savedUrl);
+        }
         const savedDark = await AsyncStorage.getItem(STORAGE_DARK);
         if (savedDark !== null) setDarkMode(savedDark === "1");
       } catch {

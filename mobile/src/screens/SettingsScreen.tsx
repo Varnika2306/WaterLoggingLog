@@ -30,6 +30,10 @@ export default function SettingsScreen(props: Props) {
   const [testing, setTesting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  React.useEffect(() => {
+    setDraftUrl(props.baseUrl);
+  }, [props.baseUrl]);
+
   const handleSaveAndTest = async () => {
     const cleaned = draftUrl.trim().replace(/\/+$/, "");
     props.onSaveBaseUrl(cleaned);
