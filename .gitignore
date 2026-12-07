@@ -15,3 +15,4 @@ training/checkpoints/
 training/sage_improvements/checkpoints/
 training/sage_improvements/checkpoints_pu_improved/
 training/sage_improvements/results/oof_node_predictions_pu_improved.csv
+.agents
