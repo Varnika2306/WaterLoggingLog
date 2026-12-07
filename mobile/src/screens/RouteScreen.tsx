@@ -215,23 +215,19 @@ export default function RouteScreen(props: Props) {
 
   const focusCameraOnPoint = (lat: number, lon: number, heading = 0) => {
     if (!mapRef.current) return;
+    // iOS Apple Maps uses `altitude` (meters) for zoom level; Android Google Maps uses `zoom`.
+    // Passing both guarantees proper street-level zoom on iOS and Android.
+    const cam = {
+      center: { latitude: lat, longitude: lon },
+      altitude: 650,
+      zoom: 16.5,
+      pitch: reduceMotion ? 0 : 45,
+      heading: !reduceMotion && heading >= 0 ? heading : 0,
+    };
     if (reduceMotion) {
-      mapRef.current.setCamera({
-        center: { latitude: lat, longitude: lon },
-        zoom: 16.5,
-        pitch: 0,
-        heading: 0,
-      });
+      mapRef.current.setCamera(cam);
     } else {
-      mapRef.current.animateCamera(
-        {
-          center: { latitude: lat, longitude: lon },
-          zoom: 16.5,
-          pitch: 45,
-          heading: heading >= 0 ? heading : 0,
-        },
-        { duration: 600 }
-      );
+      mapRef.current.animateCamera(cam, { duration: 600 });
     }
   };
 
@@ -243,14 +239,12 @@ export default function RouteScreen(props: Props) {
       return;
     }
 
-    // Immediately zoom into source (or existing GPS fix) when GO is tapped
+    // Resolve the trip's true source point (prefer exact GPS/origin coords over arterial snap)
     const srcCoord =
-      props.gpsCoords && props.originPlace.isGps
-        ? { latitude: props.gpsCoords[0], longitude: props.gpsCoords[1] }
+      props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
+        ? { latitude: props.originPlace.lat, longitude: props.originPlace.lon }
         : activeCard && activeCard.latlon.length > 0
         ? { latitude: activeCard.latlon[0][0], longitude: activeCard.latlon[0][1] }
-        : props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
-        ? { latitude: props.originPlace.lat, longitude: props.originPlace.lon }
         : null;
 
     setFollowUser(true);
@@ -278,7 +272,13 @@ export default function RouteScreen(props: Props) {
               longitude: loc.coords.longitude,
               heading: loc.coords.heading ?? 0,
             };
-            setLivePos(next);
+            // Only pull livePos onto real GPS if user started from GPS OR is within 2 km of the trip source
+            const nearSource =
+              !srcCoord ||
+              haversineKm(next.latitude, next.longitude, srcCoord.latitude, srcCoord.longitude) <= 2.0;
+            if (props.originPlace.isGps || nearSource) {
+              setLivePos(next);
+            }
           }
         );
       } catch {
@@ -541,14 +541,35 @@ export default function RouteScreen(props: Props) {
             );
           })}
 
-        {/* Selected primary route on top */}
+        {/* Selected primary route on top (+ dotted access connector from exact origin/GPS if snapped) */}
         {activeCard && (
-          <Polyline
-            key={`sel-${activeCard.key}`}
-            coordinates={activeCard.latlon.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))}
-            strokeColor={theme.routeSelected}
-            strokeWidth={activeGo ? 7 : 6}
-          />
+          <>
+            {props.originPlace.lat !== undefined &&
+              props.originPlace.lon !== undefined &&
+              activeCard.latlon.length > 0 &&
+              haversineKm(
+                props.originPlace.lat,
+                props.originPlace.lon,
+                activeCard.latlon[0][0],
+                activeCard.latlon[0][1]
+              ) > 0.03 && (
+                <Polyline
+                  coordinates={[
+                    { latitude: props.originPlace.lat, longitude: props.originPlace.lon },
+                    { latitude: activeCard.latlon[0][0], longitude: activeCard.latlon[0][1] },
+                  ]}
+                  strokeColor={theme.routeSelected}
+                  strokeWidth={4}
+                  lineDashPattern={[4, 6]}
+                />
+              )}
+            <Polyline
+              key={`sel-${activeCard.key}`}
+              coordinates={activeCard.latlon.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))}
+              strokeColor={theme.routeSelected}
+              strokeWidth={activeGo ? 7 : 6}
+            />
+          </>
         )}
 
         {/* Inline route time callouts (hidden during active GO navigation) */}
@@ -614,22 +635,22 @@ export default function RouteScreen(props: Props) {
           );
         })}
 
-        {/* Start (A) & Destination (B) Floating Pins */}
+        {/* Start (A) & Destination (B) Floating Pins (prefer exact origin/dest coords so GPS aligns 1:1) */}
         {(() => {
           const startPt =
-            usual && usual.latlon.length > 0
-              ? { latitude: usual.latlon[0][0], longitude: usual.latlon[0][1] }
-              : props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
+            props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
               ? { latitude: props.originPlace.lat, longitude: props.originPlace.lon }
+              : usual && usual.latlon.length > 0
+              ? { latitude: usual.latlon[0][0], longitude: usual.latlon[0][1] }
               : null;
           const endPt =
-            usual && usual.latlon.length > 0
+            props.destPlace.lat !== undefined && props.destPlace.lon !== undefined
+              ? { latitude: props.destPlace.lat, longitude: props.destPlace.lon }
+              : usual && usual.latlon.length > 0
               ? {
                   latitude: usual.latlon[usual.latlon.length - 1][0],
                   longitude: usual.latlon[usual.latlon.length - 1][1],
                 }
-              : props.destPlace.lat !== undefined && props.destPlace.lon !== undefined
-              ? { latitude: props.destPlace.lat, longitude: props.destPlace.lon }
               : null;
           return (
             <>
