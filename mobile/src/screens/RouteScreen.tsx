@@ -630,7 +630,7 @@ export default function RouteScreen(props: Props) {
             );
           })}
 
-        {/* Hotspot Floating Pins (Red / Amber / Green) */}
+        {/* Hotspot Floating Pins (Red = alert !, Amber = warning ▲, Green = dot — colorblind-safe) */}
         {assess?.hotspots.map((h) => {
           const pinCol =
             h.status === "red" ? theme.red : h.status === "amber" ? theme.amber : theme.green;
@@ -649,7 +649,13 @@ export default function RouteScreen(props: Props) {
             >
               <View style={styles.floatPinWrap}>
                 <View style={[styles.hsPinHead, { backgroundColor: pinCol }]}>
-                  <View style={styles.hsPinInnerDot} />
+                  {h.status === "red" ? (
+                    <Ionicons name="alert" size={12} color="#fff" />
+                  ) : h.status === "amber" ? (
+                    <Ionicons name="warning" size={11} color="#fff" />
+                  ) : (
+                    <View style={styles.hsPinInnerDot} />
+                  )}
                 </View>
                 <View style={styles.floatPinShadow} />
               </View>
@@ -733,7 +739,13 @@ export default function RouteScreen(props: Props) {
 
       {/* Top-Left Floating Weather & Risk Pill (Apple Maps style) */}
       {!pinTarget && (
-        <Pressable onPress={props.onOpenAlerts} style={styles.topLeftAnchor}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Flood weather summary and alerts"
+          hitSlop={6}
+          onPress={props.onOpenAlerts}
+          style={styles.topLeftAnchor}
+        >
           <GlassSurface theme={theme} style={styles.weatherPill}>
             <View style={styles.weatherTop}>
               <Ionicons
@@ -766,11 +778,16 @@ export default function RouteScreen(props: Props) {
         </Pressable>
       )}
 
-      {/* Middle-Right Floating Map Controls Pill (Layers + GPS Recenter) */}
+      {/* Top-Right Floating Map Controls Pill (Layers + GPS Recenter, 44x44 pt targets) */}
       {!pinTarget && (
         <View style={styles.rightToolsAnchor}>
           <GlassSurface theme={theme} style={styles.toolsPill}>
-            <Pressable onPress={() => setLayersOpen((v) => !v)} style={styles.toolBtn}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Toggle map layers"
+              onPress={() => setLayersOpen((v) => !v)}
+              style={styles.toolBtn}
+            >
               <Ionicons
                 name="layers-outline"
                 size={20}
@@ -779,6 +796,8 @@ export default function RouteScreen(props: Props) {
             </Pressable>
             <View style={[styles.toolDivider, { backgroundColor: theme.border }]} />
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Center map on your location"
               onPress={() => {
                 props.onRequestGps();
                 if (props.gpsCoords && mapRef.current) {
@@ -858,6 +877,9 @@ export default function RouteScreen(props: Props) {
                 </Pressable>
               </View>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancel pin selection"
+                hitSlop={8}
                 onPress={() => setPinTarget(null)}
                 style={[styles.circleBtn, { backgroundColor: theme.insetBg }]}
               >
@@ -958,12 +980,18 @@ export default function RouteScreen(props: Props) {
                 <View style={styles.headerActions}>
                   {loading && <ActivityIndicator size="small" color={theme.accent} />}
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Open settings"
+                    hitSlop={6}
                     onPress={props.onOpenSettings}
                     style={[styles.circleBtn, { backgroundColor: theme.insetBg }]}
                   >
                     <Ionicons name="settings-outline" size={17} color={theme.text} />
                   </Pressable>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={sheetCollapsed ? "Expand directions" : "Collapse directions"}
+                    hitSlop={6}
                     onPress={() => toggleCollapsed()}
                     style={[styles.circleBtn, { backgroundColor: theme.insetBg }]}
                   >
@@ -1031,7 +1059,13 @@ export default function RouteScreen(props: Props) {
                         </Text>
                       </Pressable>
                     </View>
-                    <Pressable onPress={props.onSwap} style={styles.inlineSwap}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Swap start and destination"
+                      hitSlop={8}
+                      onPress={props.onSwap}
+                      style={styles.inlineSwap}
+                    >
                       <Ionicons name="swap-vertical" size={18} color={theme.muted} />
                     </Pressable>
                   </View>
@@ -1091,7 +1125,7 @@ export default function RouteScreen(props: Props) {
 
                 {/* Route Option Cards with Apple-green GO button */}
                 <ScrollView
-                  style={{ maxHeight: 168 }}
+                  style={{ maxHeight: 220 }}
                   showsVerticalScrollIndicator={false}
                   contentContainerStyle={{ gap: 8 }}
                 >
@@ -1160,7 +1194,13 @@ export default function RouteScreen(props: Props) {
               { backgroundColor: theme.surface, borderBottomColor: theme.border },
             ]}
           >
-            <Pressable onPress={() => setPickerFor(null)} style={styles.backBtn}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close search"
+              hitSlop={8}
+              onPress={() => setPickerFor(null)}
+              style={styles.backBtn}
+            >
               <Ionicons name="chevron-back" size={24} color={theme.accent} />
             </Pressable>
             <View style={[styles.searchInputWrap, { backgroundColor: theme.insetBg }]}>
@@ -1328,7 +1368,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   toolsPill: { borderRadius: 22, width: 44, alignItems: "center", paddingVertical: 4 },
-  toolBtn: { width: 44, height: 40, alignItems: "center", justifyContent: "center" },
+  toolBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   toolDivider: { width: 26, height: StyleSheet.hairlineWidth },
   layersPopover: { borderRadius: 16, width: 196, paddingHorizontal: 14, paddingVertical: 6 },
   layerRow: {
@@ -1351,7 +1391,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   routeBubbleMin: { fontSize: 13, fontWeight: "700" },
-  routeBubbleSub: { fontSize: 10, color: "rgba(255,255,255,0.88)", fontWeight: "500" },
+  routeBubbleSub: { fontSize: 11, color: "rgba(255,255,255,0.92)", fontWeight: "500" },
   floatPinWrap: { alignItems: "center", paddingBottom: 2 },
   hsPinHead: {
     width: 22,
@@ -1420,9 +1460,9 @@ const styles = StyleSheet.create({
   directionsTitle: { fontSize: 22, fontWeight: "700", letterSpacing: -0.4 },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
   circleBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
   },

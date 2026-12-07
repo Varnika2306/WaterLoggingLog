@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Modal, Platform, Pressable, StatusBar, StyleSheet, Text, View } from "react-native";
+import { Modal, Platform, Pressable, StatusBar, StyleSheet, Text, useColorScheme, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -33,11 +33,12 @@ const STORAGE_DARK = "wl_dark_mode";
 const STORAGE_RECENT = "wl_recent_places";
 
 function MainApp() {
+  const systemScheme = useColorScheme();
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [baseUrl, setBaseUrl] = useState(DEFAULT_BASE_URL);
-  const [darkMode, setDarkMode] = useState(false); // Light-mode-first (Apple Maps style)
+  const [darkMode, setDarkMode] = useState(systemScheme === "dark"); // Follow system appearance by default
   const [showZones, setShowZones] = useState(true);
   const [showStreetSpots, setShowStreetSpots] = useState(true);
 
@@ -252,6 +253,9 @@ function MainApp() {
           <View style={[styles.modalBar, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
             <Text style={[styles.modalBarTitle, { color: theme.text }]}>Flood Alerts</Text>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close flood alerts"
+              hitSlop={8}
               onPress={() => setAlertsOpen(false)}
               style={[styles.closePill, { backgroundColor: theme.insetBg }]}
             >
@@ -282,6 +286,9 @@ function MainApp() {
           <View style={[styles.modalBar, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
             <Text style={[styles.modalBarTitle, { color: theme.text }]}>Settings</Text>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close settings"
+              hitSlop={8}
               onPress={() => setSettingsOpen(false)}
               style={[styles.closePill, { backgroundColor: theme.insetBg }]}
             >
