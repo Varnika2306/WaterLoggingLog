@@ -569,6 +569,28 @@ export default function RouteScreen(props: Props) {
               strokeColor={theme.routeSelected}
               strokeWidth={activeGo ? 7 : 6}
             />
+            {props.destPlace.lat !== undefined &&
+              props.destPlace.lon !== undefined &&
+              activeCard.latlon.length > 0 &&
+              haversineKm(
+                props.destPlace.lat,
+                props.destPlace.lon,
+                activeCard.latlon[activeCard.latlon.length - 1][0],
+                activeCard.latlon[activeCard.latlon.length - 1][1]
+              ) > 0.03 && (
+                <Polyline
+                  coordinates={[
+                    {
+                      latitude: activeCard.latlon[activeCard.latlon.length - 1][0],
+                      longitude: activeCard.latlon[activeCard.latlon.length - 1][1],
+                    },
+                    { latitude: props.destPlace.lat, longitude: props.destPlace.lon },
+                  ]}
+                  strokeColor={theme.routeSelected}
+                  strokeWidth={4}
+                  lineDashPattern={[4, 6]}
+                />
+              )}
           </>
         )}
 
