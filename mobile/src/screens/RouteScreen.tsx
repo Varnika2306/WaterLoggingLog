@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   KeyboardAvoidingView,
@@ -21,9 +22,10 @@ if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 import MapView, { Circle, Marker, Polyline, Region } from "react-native-maps";
+import * as Location from "expo-location";
 import { Ionicons } from "@expo/vector-icons";
 import GlassSurface from "../components/GlassSurface";
-import { fetchGeocode, fetchReverseGeocode } from "../api";
+import { fetchGeocode, fetchReverseGeocode, haversineKm } from "../api";
 import { AssessMode, AssessResponse, GeoResult, Place, RouteOption, SelectedPlace } from "../types";
 import { ThemePalette } from "../theme";
 
@@ -92,7 +94,22 @@ export default function RouteScreen(props: Props) {
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [activeGo, setActiveGo] = useState(false);
+  const [followUser, setFollowUser] = useState(true);
+  const [livePos, setLivePos] = useState<{ latitude: number; longitude: number; heading: number } | null>(null);
+  const [reduceMotion, setReduceMotion] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((v) => mounted && setReduceMotion(v))
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
+    return () => {
+      mounted = false;
+      sub?.remove?.();
+    };
+  }, []);
 
   const toggleCollapsed = (next?: boolean) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -196,11 +213,97 @@ export default function RouteScreen(props: Props) {
     );
   };
 
+  const focusCameraOnPoint = (lat: number, lon: number, heading = 0) => {
+    if (!mapRef.current) return;
+    if (reduceMotion) {
+      mapRef.current.setCamera({
+        center: { latitude: lat, longitude: lon },
+        zoom: 16.5,
+        pitch: 0,
+        heading: 0,
+      });
+    } else {
+      mapRef.current.animateCamera(
+        {
+          center: { latitude: lat, longitude: lon },
+          zoom: 16.5,
+          pitch: 45,
+          heading: heading >= 0 ? heading : 0,
+        },
+        { duration: 600 }
+      );
+    }
+  };
+
+  // Start / stop real-time GPS tracking when GO navigation is active
   useEffect(() => {
-    if (pinTarget || !usual || !mapRef.current) return;
+    if (!activeGo) {
+      setLivePos(null);
+      setFollowUser(true);
+      return;
+    }
+
+    // Immediately zoom into source (or existing GPS fix) when GO is tapped
+    const srcCoord =
+      props.gpsCoords && props.originPlace.isGps
+        ? { latitude: props.gpsCoords[0], longitude: props.gpsCoords[1] }
+        : activeCard && activeCard.latlon.length > 0
+        ? { latitude: activeCard.latlon[0][0], longitude: activeCard.latlon[0][1] }
+        : props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
+        ? { latitude: props.originPlace.lat, longitude: props.originPlace.lon }
+        : null;
+
+    setFollowUser(true);
+    if (srcCoord) {
+      setLivePos({ ...srcCoord, heading: 0 });
+      focusCameraOnPoint(srcCoord.latitude, srcCoord.longitude, 0);
+    }
+
+    let sub: Location.LocationSubscription | null = null;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== "granted" || cancelled) return;
+        sub = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.BestForNavigation,
+            timeInterval: 2000,
+            distanceInterval: 5,
+          },
+          (loc) => {
+            if (cancelled) return;
+            const next = {
+              latitude: loc.coords.latitude,
+              longitude: loc.coords.longitude,
+              heading: loc.coords.heading ?? 0,
+            };
+            setLivePos(next);
+          }
+        );
+      } catch {
+        // Keep zoomed on source if GPS watch is unavailable
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      sub?.remove();
+    };
+  }, [activeGo]);
+
+  // Smoothly follow livePos while followUser is enabled during active GO navigation
+  useEffect(() => {
+    if (activeGo && followUser && livePos) {
+      focusCameraOnPoint(livePos.latitude, livePos.longitude, livePos.heading);
+    }
+  }, [activeGo, followUser, livePos?.latitude, livePos?.longitude]);
+
+  useEffect(() => {
+    if (pinTarget || activeGo || !usual || !mapRef.current) return;
     const allPts: [number, number][] = [...usual.latlon];
     if (activeOption) allPts.push(...activeOption.latlon);
-    fitRouteOnMap(allPts, activeGo ? 160 : sheetCollapsed ? 180 : 380);
+    fitRouteOnMap(allPts, sheetCollapsed ? 180 : 380);
   }, [
     usual?.km,
     activeOption?.km,
@@ -351,6 +454,9 @@ export default function RouteScreen(props: Props) {
         style={StyleSheet.absoluteFill}
         initialRegion={BENGALURU_REGION}
         userInterfaceStyle={theme.isDark ? "dark" : "light"}
+        onPanDrag={() => {
+          if (activeGo && followUser) setFollowUser(false);
+        }}
         onRegionChangeComplete={(reg) => {
           currentRegionRef.current = reg;
           if (pinTarget) {
@@ -409,8 +515,8 @@ export default function RouteScreen(props: Props) {
             />
           ))}
 
-        {/* Usual flooded route (dashed muted line when detouring) */}
-        {usual && hasDetour && (
+        {/* Usual flooded route (hidden once GO trip starts to reduce clutter) */}
+        {!activeGo && usual && hasDetour && (
           <Polyline
             coordinates={usual.latlon.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))}
             strokeColor={theme.routeUsual}
@@ -419,20 +525,21 @@ export default function RouteScreen(props: Props) {
           />
         )}
 
-        {/* Non-selected alternative routes underneath */}
-        {routeCards.map((rc) => {
-          if (rc.idx === selectedIdx) return null;
-          return (
-            <Polyline
-              key={`alt-${rc.key}`}
-              coordinates={rc.latlon.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))}
-              strokeColor={theme.routeAlt}
-              strokeWidth={4.5}
-              tappable
-              onPress={() => setSelectedIdx(rc.idx)}
-            />
-          );
-        })}
+        {/* Non-selected alternative routes (removed once GO trip starts) */}
+        {!activeGo &&
+          routeCards.map((rc) => {
+            if (rc.idx === selectedIdx) return null;
+            return (
+              <Polyline
+                key={`alt-${rc.key}`}
+                coordinates={rc.latlon.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))}
+                strokeColor={theme.routeAlt}
+                strokeWidth={4.5}
+                tappable
+                onPress={() => setSelectedIdx(rc.idx)}
+              />
+            );
+          })}
 
         {/* Selected primary route on top */}
         {activeCard && (
@@ -440,12 +547,13 @@ export default function RouteScreen(props: Props) {
             key={`sel-${activeCard.key}`}
             coordinates={activeCard.latlon.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))}
             strokeColor={theme.routeSelected}
-            strokeWidth={6}
+            strokeWidth={activeGo ? 7 : 6}
           />
         )}
 
-        {/* Inline Apple Maps-style floating time callouts on routes */}
+        {/* Inline route time callouts (hidden during active GO navigation) */}
         {!pinTarget &&
+          !activeGo &&
           routeCards.map((rc) => {
             const pt = midpoint(rc.latlon);
             if (!pt) return null;
@@ -558,6 +666,20 @@ export default function RouteScreen(props: Props) {
                     </View>
                     <View style={[styles.endPinTip, { borderTopColor: "#1c1c1e" }]} />
                     <View style={styles.floatPinShadowLg} />
+                  </View>
+                </Marker>
+              )}
+              {/* Live Moving Navigation Puck during active GO mode */}
+              {activeGo && livePos && (
+                <Marker
+                  coordinate={{ latitude: livePos.latitude, longitude: livePos.longitude }}
+                  anchor={{ x: 0.5, y: 0.5 }}
+                  tracksViewChanges={false}
+                  zIndex={20}
+                  title="Your live position"
+                >
+                  <View style={styles.livePuckHalo}>
+                    <View style={[styles.livePuckCore, { backgroundColor: theme.accent }]} />
                   </View>
                 </Marker>
               )}
@@ -731,19 +853,45 @@ export default function RouteScreen(props: Props) {
         </View>
       )}
 
-      {/* Active Navigation Mini-Bar (when GO is pressed) */}
+      {/* Active Navigation Mini-Bar (Apple HIG: ≥44pt touch targets, single prominent End CTA, Re-center when panned) */}
       {!pinTarget && activeGo && activeCard && (
         <View style={styles.sheetAnchor}>
+          {!followUser && livePos && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Re-center map on live location"
+              onPress={() => {
+                setFollowUser(true);
+                focusCameraOnPoint(livePos.latitude, livePos.longitude, livePos.heading);
+              }}
+              style={styles.recenterAnchor}
+            >
+              <GlassSurface theme={theme} style={styles.recenterPill}>
+                <Ionicons name="navigate" size={16} color={theme.accent} />
+                <Text style={[styles.recenterTxt, { color: theme.accent }]}>Re-center</Text>
+              </GlassSurface>
+            </Pressable>
+          )}
           <GlassSurface theme={theme} style={styles.goBar}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.goMin, { color: theme.text }]}>{activeCard.min} min</Text>
-              <Text style={[styles.goMeta, { color: theme.muted }]}>
-                {activeCard.km} km{activeCard.fuelInr ? ` · ~₹${activeCard.fuelInr} fuel` : ""} ·{" "}
+              <Text numberOfLines={1} style={[styles.goMeta, { color: theme.muted }]}>
+                {livePos && props.destPlace.lat !== undefined && props.destPlace.lon !== undefined
+                  ? `${haversineKm(livePos.latitude, livePos.longitude, props.destPlace.lat, props.destPlace.lon).toFixed(1)} km left`
+                  : `${activeCard.km} km`}
+                {activeCard.fuelInr ? ` · ~₹${activeCard.fuelInr} fuel` : ""}
+              </Text>
+              <Text numberOfLines={1} style={[styles.goSub, { color: theme.muted }]}>
                 {activeCard.subtitle}
               </Text>
             </View>
             <Pressable
-              onPress={() => setActiveGo(false)}
+              accessibilityRole="button"
+              accessibilityLabel="End trip navigation"
+              onPress={() => {
+                setActiveGo(false);
+                if (usual) fitRouteOnMap(usual.latlon, 380);
+              }}
               style={[styles.endBtn, { backgroundColor: theme.red }]}
             >
               <Text style={styles.endBtnTxt}>End</Text>
@@ -932,10 +1080,11 @@ export default function RouteScreen(props: Props) {
                           </Text>
                         </View>
                         <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Start navigation on route taking ${rc.min} minutes`}
                           onPress={() => {
                             setSelectedIdx(rc.idx);
                             setActiveGo(true);
-                            fitRouteOnMap(rc.latlon, 160);
                           }}
                           style={[styles.goBtn, { backgroundColor: theme.goGreen }]}
                         >
@@ -1303,15 +1452,53 @@ const styles = StyleSheet.create({
 
   goBar: {
     borderRadius: 22,
-    padding: 14,
+    padding: 16,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
   },
-  goMin: { fontSize: 22, fontWeight: "800" },
-  goMeta: { fontSize: 12, marginTop: 2 },
-  endBtn: { borderRadius: 14, paddingHorizontal: 18, paddingVertical: 11 },
-  endBtnTxt: { color: "#fff", fontSize: 14, fontWeight: "700" },
+  goMin: { fontSize: 24, fontWeight: "800", letterSpacing: -0.4 },
+  goMeta: { fontSize: 13, fontWeight: "600", marginTop: 2 },
+  goSub: { fontSize: 12, marginTop: 2 },
+  endBtn: {
+    minWidth: 68,
+    minHeight: 44,
+    borderRadius: 14,
+    paddingHorizontal: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  endBtnTxt: { color: "#fff", fontSize: 15, fontWeight: "700" },
+  recenterAnchor: { alignSelf: "flex-start", marginBottom: 8 },
+  recenterPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 22,
+  },
+  recenterTxt: { fontSize: 14, fontWeight: "700" },
+  livePuckHalo: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "rgba(0, 122, 255, 0.22)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  livePuckCore: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 3,
+    borderColor: "#fff",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 3,
+    elevation: 4,
+  },
 
   centerPinWrap: {
     position: "absolute",

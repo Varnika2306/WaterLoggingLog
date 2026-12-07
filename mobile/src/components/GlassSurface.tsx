@@ -1,5 +1,5 @@
-import React from "react";
-import { Platform, StyleProp, StyleSheet, View, ViewStyle } from "react-native";
+import React, { useEffect, useState } from "react";
+import { AccessibilityInfo, Platform, StyleProp, StyleSheet, View, ViewStyle } from "react-native";
 import { BlurView } from "expo-blur";
 import { ThemePalette } from "../theme";
 
@@ -11,6 +11,37 @@ interface Props {
 }
 
 export default function GlassSurface({ theme, style, intensity = 75, children }: Props) {
+  const [reduceTransparency, setReduceTransparency] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceTransparencyEnabled()
+      .then((v) => mounted && setReduceTransparency(v))
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener("reduceTransparencyChanged", setReduceTransparency);
+    return () => {
+      mounted = false;
+      sub?.remove?.();
+    };
+  }, []);
+
+  if (reduceTransparency) {
+    return (
+      <View
+        style={[
+          styles.base,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+          },
+          style,
+        ]}
+      >
+        {children}
+      </View>
+    );
+  }
+
   if (Platform.OS === "ios") {
     return (
       <BlurView
