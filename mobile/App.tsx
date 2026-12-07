@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Pressable, StatusBar, StyleSheet, Text, View } from "react-native";
+import { Modal, Platform, Pressable, StatusBar, StyleSheet, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -28,16 +28,16 @@ import RouteScreen from "./src/screens/RouteScreen";
 import AlertsScreen from "./src/screens/AlertsScreen";
 import SettingsScreen from "./src/screens/SettingsScreen";
 
-type TabKey = "route" | "alerts" | "settings";
-
 const STORAGE_URL = "wl_base_url";
 const STORAGE_DARK = "wl_dark_mode";
 const STORAGE_RECENT = "wl_recent_places";
 
 function MainApp() {
-  const [tab, setTab] = useState<TabKey>("route");
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
   const [baseUrl, setBaseUrl] = useState(DEFAULT_BASE_URL);
-  const [darkMode, setDarkMode] = useState(true);
+  const [darkMode, setDarkMode] = useState(false); // Light-mode-first (Apple Maps style)
   const [showZones, setShowZones] = useState(true);
   const [showStreetSpots, setShowStreetSpots] = useState(true);
 
@@ -68,7 +68,6 @@ function MainApp() {
 
   const theme = darkMode ? DARK_THEME : LIGHT_THEME;
 
-  // Load persisted settings & recent searches on boot
   useEffect(() => {
     (async () => {
       try {
@@ -115,8 +114,7 @@ function MainApp() {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== "granted") {
-        setError("Location permission denied — using previous start point.");
-        setOriginPlace({ name: "Koramangala (Forum)", lat: 12.9346, lon: 77.6115 });
+        setError("Location permission denied — using preset start point.");
         return;
       }
       const pos = await Location.getCurrentPositionAsync({
@@ -129,16 +127,14 @@ function MainApp() {
         const rev = await fetchReverseGeocode(baseUrl, coords[0], coords[1]);
         if (rev?.name) label = rev.name;
       } catch {
-        // fall back to generic GPS label
+        // ignore reverse geocode failures
       }
       setOriginPlace({ name: label, lat: coords[0], lon: coords[1], isGps: true });
     } catch {
       setError("Could not get GPS fix — using preset start point.");
-      setOriginPlace({ name: "Koramangala (Forum)", lat: 12.9346, lon: 77.6115 });
     }
   }, [baseUrl]);
 
-  // Load meta + ML ward summaries whenever baseUrl changes
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -160,10 +156,9 @@ function MainApp() {
     };
   }, [baseUrl]);
 
-  // Run /api/assess whenever route/mode/demand parameters change
   const runAssess = useCallback(async () => {
     if (originPlace.isGps && (originPlace.lat === undefined || originPlace.lon === undefined)) {
-      return; // wait for GPS fix before routing
+      return;
     }
     setLoading(true);
     setError(null);
@@ -188,7 +183,7 @@ function MainApp() {
       });
       setAssess(res);
     } catch (e: any) {
-      setError(e?.message || "Cannot reach backend — check Settings.");
+      setError(e?.message || "Cannot reach backend — tap ⚙ to set server URL.");
     } finally {
       setLoading(false);
     }
@@ -199,51 +194,70 @@ function MainApp() {
   }, [runAssess]);
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.surface }]} edges={["top", "bottom"]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={["top", "bottom"]}>
       <StatusBar barStyle={darkMode ? "light-content" : "dark-content"} />
-      <View style={styles.content}>
-        {tab === "route" && (
-          <RouteScreen
-            theme={theme}
-            baseUrl={baseUrl}
-            places={meta?.places ?? []}
-            recentPlaces={recentPlaces}
-            assess={assess}
-            loading={loading}
-            error={error}
-            mode={mode}
-            onChangeMode={setMode}
-            mlDay={mlDay}
-            onChangeMlDay={setMlDay}
-            rainToday={rainToday}
-            onChangeRainToday={setRainToday}
-            demand={demand}
-            onChangeDemand={setDemand}
-            originPlace={originPlace}
-            destPlace={destPlace}
-            gpsCoords={gpsCoords}
-            onSelectOrigin={(p) => {
-              setOriginPlace(p);
-              pushRecent(p);
-            }}
-            onSelectDest={(p) => {
-              setDestPlace(p);
-              pushRecent(p);
-            }}
-            onSwap={() => {
-              const prevO = originPlace;
-              const prevD = destPlace;
-              setOriginPlace({ ...prevD, isGps: false });
-              setDestPlace({ ...prevO, isGps: false });
-            }}
-            onRequestGps={requestGps}
-            onRetry={runAssess}
-            showZones={showZones}
-            showStreetSpots={showStreetSpots}
-          />
-        )}
+      <RouteScreen
+        theme={theme}
+        baseUrl={baseUrl}
+        places={meta?.places ?? []}
+        recentPlaces={recentPlaces}
+        assess={assess}
+        loading={loading}
+        error={error}
+        mode={mode}
+        onChangeMode={setMode}
+        mlDay={mlDay}
+        onChangeMlDay={setMlDay}
+        rainToday={rainToday}
+        onChangeRainToday={setRainToday}
+        demand={demand}
+        onChangeDemand={setDemand}
+        originPlace={originPlace}
+        destPlace={destPlace}
+        gpsCoords={gpsCoords}
+        onSelectOrigin={(p) => {
+          setOriginPlace(p);
+          pushRecent(p);
+        }}
+        onSelectDest={(p) => {
+          setDestPlace(p);
+          pushRecent(p);
+        }}
+        onSwap={() => {
+          const prevO = originPlace;
+          const prevD = destPlace;
+          setOriginPlace({ ...prevD, isGps: false });
+          setDestPlace({ ...prevO, isGps: false });
+        }}
+        onRequestGps={requestGps}
+        onRetry={runAssess}
+        showZones={showZones}
+        onToggleZones={setShowZones}
+        showStreetSpots={showStreetSpots}
+        onToggleStreetSpots={setShowStreetSpots}
+        darkMode={darkMode}
+        onToggleDarkMode={handleToggleDarkMode}
+        onOpenAlerts={() => setAlertsOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
 
-        {tab === "alerts" && (
+      {/* Alerts & Forecast Sheet */}
+      <Modal
+        visible={alertsOpen}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setAlertsOpen(false)}
+      >
+        <View style={[styles.modalWrap, { backgroundColor: theme.bg }]}>
+          <View style={[styles.modalBar, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
+            <Text style={[styles.modalBarTitle, { color: theme.text }]}>Flood Alerts</Text>
+            <Pressable
+              onPress={() => setAlertsOpen(false)}
+              style={[styles.closePill, { backgroundColor: theme.insetBg }]}
+            >
+              <Ionicons name="close" size={18} color={theme.text} />
+            </Pressable>
+          </View>
           <AlertsScreen
             theme={theme}
             mode={mode}
@@ -254,9 +268,26 @@ function MainApp() {
             mlReplay={mlReplay}
             gpsCoords={gpsCoords}
           />
-        )}
+        </View>
+      </Modal>
 
-        {tab === "settings" && (
+      {/* Settings Sheet */}
+      <Modal
+        visible={settingsOpen}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setSettingsOpen(false)}
+      >
+        <View style={[styles.modalWrap, { backgroundColor: theme.bg }]}>
+          <View style={[styles.modalBar, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
+            <Text style={[styles.modalBarTitle, { color: theme.text }]}>Settings</Text>
+            <Pressable
+              onPress={() => setSettingsOpen(false)}
+              style={[styles.closePill, { backgroundColor: theme.insetBg }]}
+            >
+              <Ionicons name="close" size={18} color={theme.text} />
+            </Pressable>
+          </View>
           <SettingsScreen
             theme={theme}
             baseUrl={baseUrl}
@@ -268,29 +299,8 @@ function MainApp() {
             showStreetSpots={showStreetSpots}
             onToggleStreetSpots={setShowStreetSpots}
           />
-        )}
-      </View>
-
-      {/* Bottom Tab Bar */}
-      <View style={[styles.tabBar, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
-        {(
-          [
-            ["route", "Route", "navigate-outline"],
-            ["alerts", "Alerts", "warning-outline"],
-            ["settings", "Settings", "settings-outline"],
-          ] as [TabKey, string, keyof typeof Ionicons.glyphMap][]
-        ).map(([key, label, icon]) => {
-          const active = tab === key;
-          return (
-            <Pressable key={key} onPress={() => setTab(key)} style={styles.tabBtn}>
-              <Ionicons name={icon} size={20} color={active ? theme.accent : theme.muted} />
-              <Text style={[styles.tabLbl, { color: active ? theme.accent : theme.muted }]}>
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -305,17 +315,21 @@ export default function App() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  content: { flex: 1 },
-  tabBar: {
+  modalWrap: { flex: 1, paddingTop: Platform.OS === "ios" ? 8 : 0 },
+  modalBar: {
     flexDirection: "row",
-    borderTopWidth: 1,
-    paddingVertical: 6,
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  tabBtn: {
-    flex: 1,
+  modalBarTitle: { fontSize: 17, fontWeight: "700" },
+  closePill: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
   },
-  tabLbl: { fontSize: 11, fontWeight: "600" },
 });
