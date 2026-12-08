@@ -1,20 +1,32 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  Animated,
   KeyboardAvoidingView,
+  LayoutAnimation,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
+  UIManager,
   View,
 } from "react-native";
+
+if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import MapView, { Circle, Marker, Polyline, Region } from "react-native-maps";
+import * as Location from "expo-location";
 import { Ionicons } from "@expo/vector-icons";
-import { fetchGeocode, fetchReverseGeocode } from "../api";
-import { AssessMode, AssessResponse, GeoResult, Place, SelectedPlace } from "../types";
+import GlassSurface from "../components/GlassSurface";
+import { fetchGeocode, fetchReverseGeocode, haversineKm } from "../api";
+import { AssessMode, AssessResponse, GeoResult, Place, RouteOption, SelectedPlace } from "../types";
 import { ThemePalette } from "../theme";
 
 interface Props {
@@ -42,29 +54,95 @@ interface Props {
   onRequestGps: () => void;
   onRetry: () => void;
   showZones: boolean;
+  onToggleZones: (v: boolean) => void;
   showStreetSpots: boolean;
+  onToggleStreetSpots: (v: boolean) => void;
+  darkMode: boolean;
+  onToggleDarkMode: (v: boolean) => void;
+  onOpenAlerts: () => void;
+  onOpenSettings: () => void;
 }
 
-const BENGALURU_REGION = {
+const BENGALURU_REGION: Region = {
   latitude: 12.95,
   longitude: 77.62,
-  latitudeDelta: 0.17,
-  longitudeDelta: 0.17,
+  latitudeDelta: 0.16,
+  longitudeDelta: 0.16,
 };
 
-const DEMAND_PRESETS = [
+const DEMAND_LEVELS = [
   { label: "Light", value: 500 },
   { label: "Normal", value: 2500 },
   { label: "Rush", value: 4500 },
 ];
 
+const RAIN_LEVELS = [0, 30, 50, 75];
+const DAY_LABELS = ["Today", "Tomorrow", "+2 days", "+3 days"];
+
+function midpoint(latlon: [number, number][]): { latitude: number; longitude: number } | null {
+  if (!latlon || latlon.length === 0) return null;
+  const pt = latlon[Math.floor(latlon.length / 2)];
+  return { latitude: pt[0], longitude: pt[1] };
+}
+
 export default function RouteScreen(props: Props) {
   const { theme, places, recentPlaces, assess, loading, error } = props;
   const mapRef = useRef<MapView>(null);
-  const [pickerFor, setPickerFor] = useState<"origin" | "dest" | null>(null);
-  const [sheetExpanded, setSheetExpanded] = useState(true);
+  const currentRegionRef = useRef<Region>(BENGALURU_REGION);
 
-  // Google Maps-style live search state
+  const [pickerFor, setPickerFor] = useState<"origin" | "dest" | null>(null);
+  const [sheetCollapsed, setSheetCollapsed] = useState(false);
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [activeGo, setActiveGo] = useState(false);
+  const [followUser, setFollowUser] = useState(true);
+  const [livePos, setLivePos] = useState<{ latitude: number; longitude: number; heading: number } | null>(null);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((v) => mounted && setReduceMotion(v))
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
+    return () => {
+      mounted = false;
+      sub?.remove?.();
+    };
+  }, []);
+
+  const toggleCollapsed = (next?: boolean) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setSheetCollapsed((prev) => (typeof next === "boolean" ? next : !prev));
+  };
+
+  const dragY = useRef(new Animated.Value(0)).current;
+  const sheetPan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) =>
+        Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
+      onMoveShouldSetPanResponderCapture: (_, g) =>
+        Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, g) => {
+        dragY.setValue(Math.max(-60, Math.min(160, g.dy * 0.75)));
+      },
+      onPanResponderRelease: (_, g) => {
+        Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+        if (g.dy > 24 || g.vy > 0.3) {
+          toggleCollapsed(true);
+        } else if (g.dy < -24 || g.vy < -0.3) {
+          toggleCollapsed(false);
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(dragY, { toValue: 0, useNativeDriver: true }).start();
+      },
+    })
+  ).current;
+
+  // Live address search state
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<GeoResult[]>([]);
@@ -72,14 +150,169 @@ export default function RouteScreen(props: Props) {
 
   // Pin-drop ("Choose on map") state
   const [pinTarget, setPinTarget] = useState<"origin" | "dest" | null>(null);
-  const [pinCoords, setPinCoords] = useState<{ latitude: number; longitude: number }>({
+  const [pinCoords, setPinCoords] = useState({
     latitude: BENGALURU_REGION.latitude,
     longitude: BENGALURU_REGION.longitude,
   });
-  const [pinLabel, setPinLabel] = useState<string>("Move map to place pin");
-  const [pinSub, setPinSub] = useState<string>("");
+  const [pinLabel, setPinLabel] = useState("Move map to place pin");
+  const [pinSub, setPinSub] = useState("");
   const [reversingPin, setReversingPin] = useState(false);
-  const currentRegionRef = useRef<Region>(BENGALURU_REGION);
+
+  const usual = assess?.route?.usual ?? null;
+  const safe = assess?.route?.safe ?? null;
+  const options = assess?.route?.options ?? [];
+  const split = assess?.route?.split ?? null;
+  const hasDetour = Boolean(usual && safe && usual.crosses.length > 0);
+  const activeOption: RouteOption | null = options[selectedIdx] ?? options[0] ?? null;
+
+  useEffect(() => {
+    setSelectedIdx(0);
+  }, [props.originPlace.name, props.destPlace.name, props.mode, props.rainToday, props.mlDay]);
+
+  useEffect(() => {
+    if (pickerFor === null) {
+      setQuery("");
+      setSearchResults([]);
+      setSearchErr(null);
+      return;
+    }
+    const q = query.trim();
+    if (q.length < 2) {
+      setSearchResults([]);
+      setSearchErr(null);
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    setSearchErr(null);
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetchGeocode(props.baseUrl, q, 10);
+        if (!cancelled) setSearchResults(res.results);
+      } catch (e: any) {
+        if (!cancelled) setSearchErr(e?.message || "Search failed");
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [query, pickerFor, props.baseUrl]);
+
+  const fitRouteOnMap = (coords: [number, number][], bottomPad: number) => {
+    if (!mapRef.current || coords.length < 2) return;
+    mapRef.current.fitToCoordinates(
+      coords.map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
+      {
+        edgePadding: { top: 96, right: 44, bottom: bottomPad, left: 44 },
+        animated: true,
+      }
+    );
+  };
+
+  const focusCameraOnPoint = (lat: number, lon: number, heading = 0) => {
+    if (!mapRef.current) return;
+    // iOS Apple Maps uses `altitude` (meters) for zoom level; Android Google Maps uses `zoom`.
+    // Passing both guarantees proper street-level zoom on iOS and Android.
+    const cam = {
+      center: { latitude: lat, longitude: lon },
+      altitude: 650,
+      zoom: 16.5,
+      pitch: reduceMotion ? 0 : 45,
+      heading: !reduceMotion && heading >= 0 ? heading : 0,
+    };
+    if (reduceMotion) {
+      mapRef.current.setCamera(cam);
+    } else {
+      mapRef.current.animateCamera(cam, { duration: 600 });
+    }
+  };
+
+  // Start / stop real-time GPS tracking when GO navigation is active
+  useEffect(() => {
+    if (!activeGo) {
+      setLivePos(null);
+      setFollowUser(true);
+      return;
+    }
+
+    // Resolve the trip's true source point (prefer exact GPS/origin coords over arterial snap)
+    const srcCoord =
+      props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
+        ? { latitude: props.originPlace.lat, longitude: props.originPlace.lon }
+        : activeCard && activeCard.latlon.length > 0
+        ? { latitude: activeCard.latlon[0][0], longitude: activeCard.latlon[0][1] }
+        : null;
+
+    setFollowUser(true);
+    if (srcCoord) {
+      setLivePos({ ...srcCoord, heading: 0 });
+      focusCameraOnPoint(srcCoord.latitude, srcCoord.longitude, 0);
+    }
+
+    let sub: Location.LocationSubscription | null = null;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== "granted" || cancelled) return;
+        sub = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.BestForNavigation,
+            timeInterval: 2000,
+            distanceInterval: 5,
+          },
+          (loc) => {
+            if (cancelled) return;
+            const next = {
+              latitude: loc.coords.latitude,
+              longitude: loc.coords.longitude,
+              heading: loc.coords.heading ?? 0,
+            };
+            // Only pull livePos onto real GPS if user started from GPS OR is within 2 km of the trip source
+            const nearSource =
+              !srcCoord ||
+              haversineKm(next.latitude, next.longitude, srcCoord.latitude, srcCoord.longitude) <= 2.0;
+            if (props.originPlace.isGps || nearSource) {
+              setLivePos(next);
+            }
+          }
+        );
+      } catch {
+        // Keep zoomed on source if GPS watch is unavailable
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      sub?.remove();
+    };
+  }, [activeGo]);
+
+  // Smoothly follow livePos while followUser is enabled during active GO navigation
+  useEffect(() => {
+    if (activeGo && followUser && livePos) {
+      focusCameraOnPoint(livePos.latitude, livePos.longitude, livePos.heading);
+    }
+  }, [activeGo, followUser, livePos?.latitude, livePos?.longitude]);
+
+  useEffect(() => {
+    if (pinTarget || activeGo || !usual || !mapRef.current) return;
+    const allPts: [number, number][] = [...usual.latlon];
+    if (activeOption) allPts.push(...activeOption.latlon);
+    fitRouteOnMap(allPts, sheetCollapsed ? 180 : 380);
+  }, [
+    usual?.km,
+    activeOption?.km,
+    props.originPlace.name,
+    props.originPlace.lat,
+    props.destPlace.name,
+    props.destPlace.lat,
+    activeGo,
+  ]);
 
   const reversePinAt = (lat: number, lon: number) => {
     setReversingPin(true);
@@ -101,6 +334,7 @@ export default function RouteScreen(props: Props) {
       longitude: currentRegionRef.current.longitude,
     };
     setPickerFor(null);
+    setLayersOpen(false);
     setPinTarget(target);
     setPinCoords(startPt);
     if (coord && mapRef.current) {
@@ -131,99 +365,6 @@ export default function RouteScreen(props: Props) {
     setPinTarget(null);
   };
 
-  useEffect(() => {
-    if (pickerFor === null) {
-      setQuery("");
-      setSearchResults([]);
-      setSearchErr(null);
-      return;
-    }
-    const q = query.trim();
-    if (q.length < 2) {
-      setSearchResults([]);
-      setSearchErr(null);
-      setSearching(false);
-      return;
-    }
-    let cancelled = false;
-    setSearching(true);
-    setSearchErr(null);
-    const t = setTimeout(async () => {
-      try {
-        const res = await fetchGeocode(props.baseUrl, q, 10);
-        if (!cancelled) setSearchResults(res.results);
-      } catch (e: any) {
-        if (!cancelled) setSearchErr(e?.message || "Search failed");
-      } finally {
-        if (!cancelled) setSearching(false);
-      }
-    }, 320);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [query, pickerFor, props.baseUrl]);
-
-  useEffect(() => {
-    if (pinTarget || !assess?.route?.usual || !mapRef.current) return;
-    const pts = assess.route.usual.latlon.map(([lat, lon]) => ({
-      latitude: lat,
-      longitude: lon,
-    }));
-    if (assess.route.safe) {
-      assess.route.safe.latlon.forEach(([lat, lon]) =>
-        pts.push({ latitude: lat, longitude: lon })
-      );
-    }
-    if (pts.length >= 2) {
-      mapRef.current.fitToCoordinates(pts, {
-        edgePadding: { top: 155, right: 32, bottom: 220, left: 32 },
-        animated: true,
-      });
-    }
-  }, [
-    assess?.route?.usual?.km,
-    assess?.route?.safe?.km,
-    props.originPlace.name,
-    props.originPlace.lat,
-    props.destPlace.name,
-    props.destPlace.lat,
-  ]);
-
-  const routeColors = [theme.routeA, theme.routeB, theme.routeC];
-  const usual = assess?.route?.usual ?? null;
-  const safe = assess?.route?.safe ?? null;
-  const options = assess?.route?.options ?? [];
-  const split = assess?.route?.split ?? null;
-  const hasDetour = Boolean(usual && safe && usual.crosses.length > 0);
-
-  const statusBanner = (() => {
-    if (!usual) return { color: theme.red, text: "No road route found between these points." };
-    if (!usual.crosses.length) {
-      return {
-        color: theme.green,
-        text: `Usual route is clear · ${usual.km} km · ${usual.min} min${usual.fuel_inr ? ` · ~₹${usual.fuel_inr} fuel` : ""}`,
-      };
-    }
-    if (!safe) return { color: theme.red, text: "No dry detour available — consider delaying trip." };
-    const extraMin = safe.min - usual.min;
-    const extraFuel =
-      safe.fuel_inr !== undefined && usual.fuel_inr !== undefined
-        ? safe.fuel_inr - usual.fuel_inr
-        : null;
-    const fuelPart = extraFuel !== null ? ` · ${extraFuel >= 0 ? "+" : ""}₹${extraFuel} fuel` : "";
-    if (safe.fallback) {
-      return {
-        color: theme.amber,
-        text: `Practical low-risk route (${safe.km} km, ${extraMin >= 0 ? "+" : ""}${extraMin} min${fuelPart}) — avoids major detours`,
-      };
-    }
-    return {
-      color: theme.green,
-      text: `Detour avoids ${usual.crosses.length} flood spot${usual.crosses.length > 1 ? "s" : ""} (${safe.km} km, ${extraMin >= 0 ? "+" : ""}${extraMin} min${fuelPart})`,
-    };
-  })();
-
   const handlePickResult = (item: GeoResult) => {
     const picked: SelectedPlace = {
       name: item.name,
@@ -237,12 +378,85 @@ export default function RouteScreen(props: Props) {
     setPickerFor(null);
   };
 
+  const cycleDemand = () => {
+    const idx = DEMAND_LEVELS.findIndex((d) => d.value === props.demand);
+    const next = DEMAND_LEVELS[(idx + 1) % DEMAND_LEVELS.length];
+    props.onChangeDemand(next.value);
+  };
+
+  const cycleModeParam = () => {
+    if (props.mode === "live") {
+      props.onChangeMlDay((props.mlDay + 1) % 4);
+    } else if (props.mode === "scenario") {
+      const idx = RAIN_LEVELS.indexOf(props.rainToday);
+      props.onChangeRainToday(RAIN_LEVELS[(idx + 1) % RAIN_LEVELS.length]);
+    }
+  };
+
+  const demandLabel = DEMAND_LEVELS.find((d) => d.value === props.demand)?.label ?? "Normal";
+  const redCount = assess?.counts.red ?? 0;
+  const amberCount = assess?.counts.amber ?? 0;
+
+  // Build route cards (use options when detouring, otherwise single usual card)
+  const routeCards: {
+    key: string;
+    idx: number;
+    min: number;
+    km: number;
+    fuelInr?: number;
+    share?: number;
+    subtitle: string;
+    badge?: string;
+    latlon: [number, number][];
+  }[] =
+    hasDetour && options.length > 0
+      ? options.map((opt, idx) => {
+          const timeSaved =
+            split && split.min_all_first - opt.min_split >= 2
+              ? ` · saves ${Math.round(split.min_all_first - opt.min_split)}m vs jam`
+              : "";
+          const floodNote = opt.fallback
+            ? `Low-risk practical route${timeSaved}`
+            : `Avoids ${usual?.crosses.length ?? 0} flood spot${(usual?.crosses.length ?? 0) > 1 ? "s" : ""}${timeSaved}`;
+          return {
+            key: opt.label,
+            idx,
+            min: Math.round(opt.min_split || opt.min),
+            km: opt.km,
+            fuelInr: opt.fuel_inr,
+            share: opt.share,
+            subtitle: floodNote,
+            badge: options.length > 1 ? `Route ${opt.label} · ${Math.round(opt.share * 100)}%` : "Safest route",
+            latlon: opt.latlon,
+          };
+        })
+      : usual
+      ? [
+          {
+            key: "usual",
+            idx: 0,
+            min: usual.min,
+            km: usual.km,
+            fuelInr: usual.fuel_inr,
+            subtitle: "Clear of flagged flood hotspots",
+            badge: "Your preferred route",
+            latlon: usual.latlon,
+          },
+        ]
+      : [];
+
+  const activeCard = routeCards[selectedIdx] ?? routeCards[0] ?? null;
+
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
       <MapView
         ref={mapRef}
         style={StyleSheet.absoluteFill}
         initialRegion={BENGALURU_REGION}
+        userInterfaceStyle={theme.isDark ? "dark" : "light"}
+        onPanDrag={() => {
+          if (activeGo && followUser) setFollowUser(false);
+        }}
         onRegionChangeComplete={(reg) => {
           currentRegionRef.current = reg;
           if (pinTarget) {
@@ -251,6 +465,7 @@ export default function RouteScreen(props: Props) {
           }
         }}
         onPress={(e) => {
+          if (layersOpen) setLayersOpen(false);
           if (pinTarget && e.nativeEvent?.coordinate) {
             const c = e.nativeEvent.coordinate;
             setPinCoords(c);
@@ -282,392 +497,693 @@ export default function RouteScreen(props: Props) {
                 center={{ latitude: h.lat, longitude: h.lon }}
                 radius={h.status === "red" ? 180 : 140}
                 strokeColor={h.status === "red" ? theme.red : theme.amber}
-                fillColor={h.status === "red" ? "rgba(220,38,38,0.16)" : "rgba(217,119,6,0.16)"}
+                fillColor={h.status === "red" ? "rgba(255,59,48,0.14)" : "rgba(255,149,0,0.14)"}
                 strokeWidth={1.2}
               />
             ))}
 
-        {/* Stage 1 street spots on ML/replay days */}
+        {/* Stage 1 flood-prone street spots */}
         {props.showStreetSpots &&
-          assess?.street_spots.slice(0, 120).map((sp, i) => (
+          assess?.street_spots.slice(0, 100).map((sp, i) => (
             <Circle
               key={`sp-${i}`}
               center={{ latitude: sp.lat, longitude: sp.lon }}
-              radius={60}
+              radius={55}
               strokeColor={sp.status === "red" ? theme.red : theme.amber}
-              fillColor={sp.status === "red" ? "rgba(220,38,38,0.28)" : "rgba(217,119,6,0.22)"}
+              fillColor={sp.status === "red" ? "rgba(255,59,48,0.26)" : "rgba(255,149,0,0.20)"}
               strokeWidth={1}
             />
           ))}
 
-        {/* Usual route */}
-        {usual && (
+        {/* Usual flooded route (hidden once GO trip starts to reduce clutter) */}
+        {!activeGo && usual && hasDetour && (
           <Polyline
             coordinates={usual.latlon.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))}
             strokeColor={theme.routeUsual}
-            strokeWidth={hasDetour ? 3 : 5}
-            lineDashPattern={hasDetour ? [6, 6] : undefined}
+            strokeWidth={3}
+            lineDashPattern={[6, 6]}
           />
         )}
 
-        {/* Safe alternative routes A, B, C */}
-        {hasDetour &&
-          options.map((opt, idx) => (
-            <Polyline
-              key={`opt-${opt.label}`}
-              coordinates={opt.latlon.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))}
-              strokeColor={routeColors[idx % routeColors.length]}
-              strokeWidth={idx === 0 ? 5 : 3.5}
-            />
-          ))}
+        {/* Non-selected alternative routes (removed once GO trip starts) */}
+        {!activeGo &&
+          routeCards.map((rc) => {
+            if (rc.idx === selectedIdx) return null;
+            return (
+              <Polyline
+                key={`alt-${rc.key}`}
+                coordinates={rc.latlon.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))}
+                strokeColor={theme.routeAlt}
+                strokeWidth={4.5}
+                tappable
+                onPress={() => setSelectedIdx(rc.idx)}
+              />
+            );
+          })}
 
-        {/* Hotspot markers */}
-        {assess?.hotspots.map((h) => (
-          <Marker
-            key={`m-${h.id}`}
-            coordinate={{ latitude: h.lat, longitude: h.lon }}
-            title={h.name}
-            description={
-              h.ml
-                ? `Ward: ${h.ml.ward} (${h.ml.level}, ${h.ml.times_usual}x usual)`
-                : `Rain ${h.rain} / ${h.threshold} mm/h · ${h.status.toUpperCase()}`
-            }
-            pinColor={h.status === "red" ? theme.red : h.status === "amber" ? theme.amber : theme.green}
-          />
-        ))}
-
-        {/* Start (A) & Destination (B) pins */}
-        {usual && usual.latlon.length > 0 && (
+        {/* Selected primary route on top (+ dotted access connector from exact origin/GPS if snapped) */}
+        {activeCard && (
           <>
-            <Marker
-              coordinate={{ latitude: usual.latlon[0][0], longitude: usual.latlon[0][1] }}
-              title={`Start: ${props.originPlace.name}`}
-              pinColor={theme.accent}
+            {props.originPlace.lat !== undefined &&
+              props.originPlace.lon !== undefined &&
+              activeCard.latlon.length > 0 &&
+              haversineKm(
+                props.originPlace.lat,
+                props.originPlace.lon,
+                activeCard.latlon[0][0],
+                activeCard.latlon[0][1]
+              ) > 0.03 && (
+                <Polyline
+                  coordinates={[
+                    { latitude: props.originPlace.lat, longitude: props.originPlace.lon },
+                    { latitude: activeCard.latlon[0][0], longitude: activeCard.latlon[0][1] },
+                  ]}
+                  strokeColor={theme.routeSelected}
+                  strokeWidth={4}
+                  lineDashPattern={[4, 6]}
+                />
+              )}
+            <Polyline
+              key={`sel-${activeCard.key}`}
+              coordinates={activeCard.latlon.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))}
+              strokeColor={theme.routeSelected}
+              strokeWidth={activeGo ? 7 : 6}
             />
-            <Marker
-              coordinate={{
-                latitude: usual.latlon[usual.latlon.length - 1][0],
-                longitude: usual.latlon[usual.latlon.length - 1][1],
-              }}
-              title={`Destination: ${props.destPlace.name}`}
-              pinColor={theme.routeC}
-            />
+            {props.destPlace.lat !== undefined &&
+              props.destPlace.lon !== undefined &&
+              activeCard.latlon.length > 0 &&
+              haversineKm(
+                props.destPlace.lat,
+                props.destPlace.lon,
+                activeCard.latlon[activeCard.latlon.length - 1][0],
+                activeCard.latlon[activeCard.latlon.length - 1][1]
+              ) > 0.03 && (
+                <Polyline
+                  coordinates={[
+                    {
+                      latitude: activeCard.latlon[activeCard.latlon.length - 1][0],
+                      longitude: activeCard.latlon[activeCard.latlon.length - 1][1],
+                    },
+                    { latitude: props.destPlace.lat, longitude: props.destPlace.lon },
+                  ]}
+                  strokeColor={theme.routeSelected}
+                  strokeWidth={4}
+                  lineDashPattern={[4, 6]}
+                />
+              )}
           </>
         )}
+
+        {/* Inline route time callouts (hidden during active GO navigation) */}
+        {!pinTarget &&
+          !activeGo &&
+          routeCards.map((rc) => {
+            const pt = midpoint(rc.latlon);
+            if (!pt) return null;
+            const isSel = rc.idx === selectedIdx;
+            return (
+              <Marker
+                key={`lbl-${rc.key}-${isSel}`}
+                coordinate={pt}
+                anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={false}
+                onPress={() => setSelectedIdx(rc.idx)}
+              >
+                <View
+                  style={[
+                    styles.routeBubble,
+                    isSel
+                      ? { backgroundColor: theme.routeSelected }
+                      : { backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1 },
+                  ]}
+                >
+                  <Text style={[styles.routeBubbleMin, { color: isSel ? "#fff" : theme.text }]}>
+                    {rc.min} min
+                  </Text>
+                  {isSel && (
+                    <Text style={styles.routeBubbleSub}>
+                      {hasDetour ? `Route ${rc.key}` : "Your route"}
+                    </Text>
+                  )}
+                </View>
+              </Marker>
+            );
+          })}
+
+        {/* Hotspot Floating Pins (Red = alert !, Amber = warning ▲, Green = dot — colorblind-safe) */}
+        {assess?.hotspots.map((h) => {
+          const pinCol =
+            h.status === "red" ? theme.red : h.status === "amber" ? theme.amber : theme.green;
+          return (
+            <Marker
+              key={`hs-${h.id}-${h.status}`}
+              coordinate={{ latitude: h.lat, longitude: h.lon }}
+              anchor={{ x: 0.5, y: 1 }}
+              tracksViewChanges={false}
+              title={h.name}
+              description={
+                h.ml
+                  ? `Ward: ${h.ml.ward} (${h.ml.level}, ${h.ml.times_usual}× usual)`
+                  : `Rain ${h.rain} / ${h.threshold} mm/h · ${h.status.toUpperCase()}`
+              }
+            >
+              <View style={styles.floatPinWrap}>
+                <View style={[styles.hsPinHead, { backgroundColor: pinCol }]}>
+                  {h.status === "red" ? (
+                    <Ionicons name="alert" size={12} color="#fff" />
+                  ) : h.status === "amber" ? (
+                    <Ionicons name="warning" size={11} color="#fff" />
+                  ) : (
+                    <View style={styles.hsPinInnerDot} />
+                  )}
+                </View>
+                <View style={styles.floatPinShadow} />
+              </View>
+            </Marker>
+          );
+        })}
+
+        {/* Start (A) & Destination (B) Floating Pins (prefer exact origin/dest coords so GPS aligns 1:1) */}
+        {(() => {
+          const startPt =
+            props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
+              ? { latitude: props.originPlace.lat, longitude: props.originPlace.lon }
+              : usual && usual.latlon.length > 0
+              ? { latitude: usual.latlon[0][0], longitude: usual.latlon[0][1] }
+              : null;
+          const endPt =
+            props.destPlace.lat !== undefined && props.destPlace.lon !== undefined
+              ? { latitude: props.destPlace.lat, longitude: props.destPlace.lon }
+              : usual && usual.latlon.length > 0
+              ? {
+                  latitude: usual.latlon[usual.latlon.length - 1][0],
+                  longitude: usual.latlon[usual.latlon.length - 1][1],
+                }
+              : null;
+          return (
+            <>
+              {startPt && (
+                <Marker
+                  key={`start-${startPt.latitude.toFixed(4)}-${startPt.longitude.toFixed(4)}`}
+                  coordinate={startPt}
+                  anchor={{ x: 0.5, y: 1 }}
+                  tracksViewChanges={false}
+                  title={`Start: ${props.originPlace.name}`}
+                  zIndex={10}
+                >
+                  <View style={styles.floatPinWrap}>
+                    <View style={[styles.endPinHead, { backgroundColor: theme.accent }]}>
+                      <Text style={styles.endPinTxt}>A</Text>
+                    </View>
+                    <View style={[styles.endPinTip, { borderTopColor: theme.accent }]} />
+                    <View style={styles.floatPinShadowLg} />
+                  </View>
+                </Marker>
+              )}
+              {endPt && (
+                <Marker
+                  key={`end-${endPt.latitude.toFixed(4)}-${endPt.longitude.toFixed(4)}`}
+                  coordinate={endPt}
+                  anchor={{ x: 0.5, y: 1 }}
+                  tracksViewChanges={false}
+                  title={`Destination: ${props.destPlace.name}`}
+                  zIndex={10}
+                >
+                  <View style={styles.floatPinWrap}>
+                    <View style={[styles.endPinHead, { backgroundColor: "#1c1c1e" }]}>
+                      <Text style={styles.endPinTxt}>B</Text>
+                    </View>
+                    <View style={[styles.endPinTip, { borderTopColor: "#1c1c1e" }]} />
+                    <View style={styles.floatPinShadowLg} />
+                  </View>
+                </Marker>
+              )}
+              {/* Live Moving Navigation Puck during active GO mode */}
+              {activeGo && livePos && (
+                <Marker
+                  coordinate={{ latitude: livePos.latitude, longitude: livePos.longitude }}
+                  anchor={{ x: 0.5, y: 0.5 }}
+                  tracksViewChanges={false}
+                  zIndex={20}
+                  title="Your live position"
+                >
+                  <View style={styles.livePuckHalo}>
+                    <View style={[styles.livePuckCore, { backgroundColor: theme.accent }]} />
+                  </View>
+                </Marker>
+              )}
+            </>
+          );
+        })()}
       </MapView>
 
-      {/* Fixed Center Crosshair Pin when in Choose-on-Map mode */}
+      {/* Top-Left Floating Weather & Risk Pill (Apple Maps style) */}
+      {!pinTarget && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Flood weather summary and alerts"
+          hitSlop={6}
+          onPress={props.onOpenAlerts}
+          style={styles.topLeftAnchor}
+        >
+          <GlassSurface theme={theme} style={styles.weatherPill}>
+            <View style={styles.weatherTop}>
+              <Ionicons
+                name={redCount > 0 ? "rainy" : "partly-sunny"}
+                size={15}
+                color={redCount > 0 ? theme.accent : theme.amber}
+              />
+              <Text style={[styles.weatherVal, { color: theme.text }]}>
+                {props.mode === "scenario"
+                  ? props.rainToday === 0
+                    ? "Dry"
+                    : `${props.rainToday} mm/h`
+                  : props.mode === "replay"
+                  ? "19 May"
+                  : DAY_LABELS[props.mlDay]}
+              </Text>
+            </View>
+            <View style={styles.weatherBottom}>
+              <Text style={[styles.weatherSub, { color: theme.muted }]}>
+                {redCount > 0 ? `${redCount} Red` : amberCount > 0 ? `${amberCount} Amber` : "Clear"}
+              </Text>
+              <View
+                style={[
+                  styles.statusDot,
+                  { backgroundColor: redCount > 0 ? theme.red : amberCount > 0 ? theme.amber : theme.green },
+                ]}
+              />
+            </View>
+          </GlassSurface>
+        </Pressable>
+      )}
+
+      {/* Top-Right Floating Map Controls Pill (Layers + GPS Recenter, 44x44 pt targets) */}
+      {!pinTarget && (
+        <View style={styles.rightToolsAnchor}>
+          <GlassSurface theme={theme} style={styles.toolsPill}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Toggle map layers"
+              onPress={() => setLayersOpen((v) => !v)}
+              style={styles.toolBtn}
+            >
+              <Ionicons
+                name="layers-outline"
+                size={20}
+                color={layersOpen ? theme.accent : theme.text}
+              />
+            </Pressable>
+            <View style={[styles.toolDivider, { backgroundColor: theme.border }]} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Center map on your location"
+              onPress={() => {
+                props.onRequestGps();
+                if (props.gpsCoords && mapRef.current) {
+                  mapRef.current.animateToRegion(
+                    {
+                      latitude: props.gpsCoords[0],
+                      longitude: props.gpsCoords[1],
+                      latitudeDelta: 0.04,
+                      longitudeDelta: 0.04,
+                    },
+                    300
+                  );
+                }
+              }}
+              style={styles.toolBtn}
+            >
+              <Ionicons name="navigate" size={18} color={theme.accent} />
+            </Pressable>
+          </GlassSurface>
+
+          {/* Compact Layers Popover */}
+          {layersOpen && (
+            <GlassSurface theme={theme} style={styles.layersPopover}>
+              <View style={styles.layerRow}>
+                <Text style={[styles.layerTxt, { color: theme.text }]}>Flood zones</Text>
+                <Switch value={props.showZones} onValueChange={props.onToggleZones} />
+              </View>
+              <View style={[styles.hairline, { backgroundColor: theme.border }]} />
+              <View style={styles.layerRow}>
+                <Text style={[styles.layerTxt, { color: theme.text }]}>Street spots</Text>
+                <Switch value={props.showStreetSpots} onValueChange={props.onToggleStreetSpots} />
+              </View>
+              <View style={[styles.hairline, { backgroundColor: theme.border }]} />
+              <View style={styles.layerRow}>
+                <Text style={[styles.layerTxt, { color: theme.text }]}>Dark map</Text>
+                <Switch value={props.darkMode} onValueChange={props.onToggleDarkMode} />
+              </View>
+            </GlassSurface>
+          )}
+        </View>
+      )}
+
+      {/* Fixed Center Crosshair Pin (Pin Drop Mode) */}
       {pinTarget && (
         <View pointerEvents="none" style={styles.centerPinWrap}>
           <Ionicons
             name="location"
-            size={40}
-            color={pinTarget === "origin" ? theme.accent : theme.routeC}
-            style={styles.centerPinIcon}
+            size={42}
+            color={pinTarget === "origin" ? theme.accent : theme.red}
           />
           <View style={styles.centerPinDot} />
         </View>
       )}
 
-      {/* Top Floating Controls (hidden while dropping a pin) */}
-      {!pinTarget && (
-      <View style={[styles.topCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <View style={[styles.segmented, { borderColor: theme.border, backgroundColor: theme.surface2 }]}>
-          {(
-            [
-              ["live", "Live ML"],
-              ["replay", "19 May Replay"],
-              ["scenario", "Scenario"],
-            ] as [AssessMode, string][]
-          ).map(([m, label]) => {
-            const active = props.mode === m;
-            return (
-              <Pressable
-                key={m}
-                onPress={() => props.onChangeMode(m)}
-                style={[
-                  styles.segBtn,
-                  active && { backgroundColor: theme.surface, borderColor: theme.border },
-                ]}
-              >
-                <Text style={[styles.segText, { color: active ? theme.text : theme.muted }]}>
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <View style={styles.routeRow}>
-          <View style={styles.routeInputs}>
-            <Pressable
-              onPress={() => setPickerFor("origin")}
-              style={[styles.placeBtn, { backgroundColor: theme.surface2, borderColor: theme.border }]}
-            >
-              <Text style={[styles.badgeA, { backgroundColor: theme.accent }]}>A</Text>
-              <Text numberOfLines={1} style={[styles.placeText, { color: theme.text }]}>
-                {props.originPlace.isGps
-                  ? `GPS · ${props.originPlace.name}`
-                  : props.originPlace.name}
-              </Text>
-              <Ionicons name="search" size={14} color={theme.muted} />
-            </Pressable>
-            <Pressable
-              onPress={() => setPickerFor("dest")}
-              style={[styles.placeBtn, { backgroundColor: theme.surface2, borderColor: theme.border }]}
-            >
-              <Text style={[styles.badgeB, { backgroundColor: theme.text, color: theme.surface }]}>B</Text>
-              <Text numberOfLines={1} style={[styles.placeText, { color: theme.text }]}>
-                {props.destPlace.name}
-              </Text>
-              <Ionicons name="search" size={14} color={theme.muted} />
-            </Pressable>
-          </View>
-          <Pressable
-            onPress={props.onSwap}
-            style={[styles.swapBtn, { backgroundColor: theme.surface2, borderColor: theme.border }]}
-          >
-            <Ionicons name="swap-vertical" size={18} color={theme.text} />
-          </Pressable>
-        </View>
-
-        {props.mode === "scenario" && (
-          <View style={styles.chipRow}>
-            {[0, 30, 50, 75].map((mm) => {
-              const active = props.rainToday === mm;
-              return (
-                <Pressable
-                  key={mm}
-                  onPress={() => props.onChangeRainToday(mm)}
-                  style={[
-                    styles.chip,
-                    {
-                      borderColor: active ? theme.accent : theme.border,
-                      backgroundColor: active ? theme.accentSoft : theme.surface2,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.chipText, { color: active ? theme.accent : theme.muted }]}>
-                    {mm === 0 ? "Dry" : `${mm} mm/h`}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-
-        {props.mode === "live" && (
-          <View style={styles.chipRow}>
-            {["Today", "+1d", "+2d", "+3d"].map((lbl, d) => {
-              const active = props.mlDay === d;
-              return (
-                <Pressable
-                  key={lbl}
-                  onPress={() => props.onChangeMlDay(d)}
-                  style={[
-                    styles.chip,
-                    {
-                      borderColor: active ? theme.accent : theme.border,
-                      backgroundColor: active ? theme.accentSoft : theme.surface2,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.chipText, { color: active ? theme.accent : theme.muted }]}>
-                    {lbl}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-      </View>
-      )}
-
-      {/* Pin-Drop Confirmation Bar */}
+      {/* Pin-Drop Confirmation Glass Sheet */}
       {pinTarget && (
-        <View style={[styles.pinBar, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <View style={styles.pinBarTop}>
-            <View style={[styles.segmented, { flex: 1, borderColor: theme.border, backgroundColor: theme.surface2 }]}>
-              <Pressable
-                onPress={() => setPinTarget("origin")}
-                style={[styles.segBtn, pinTarget === "origin" && { backgroundColor: theme.surface }]}
-              >
-                <Text style={[styles.segText, { color: pinTarget === "origin" ? theme.accent : theme.muted }]}>
-                  Start (A)
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setPinTarget("dest")}
-                style={[styles.segBtn, pinTarget === "dest" && { backgroundColor: theme.surface }]}
-              >
-                <Text style={[styles.segText, { color: pinTarget === "dest" ? theme.routeC : theme.muted }]}>
-                  Destination (B)
-                </Text>
-              </Pressable>
-            </View>
-            <Pressable onPress={() => setPinTarget(null)} style={styles.backBtn}>
-              <Ionicons name="close" size={22} color={theme.muted} />
-            </Pressable>
-          </View>
-
-          <View style={styles.pinInfoRow}>
-            <Ionicons
-              name="location"
-              size={18}
-              color={pinTarget === "origin" ? theme.accent : theme.routeC}
-            />
-            <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={[styles.resultName, { color: theme.text }]}>
-                {pinLabel}
-              </Text>
-              <Text numberOfLines={1} style={[styles.resultSub, { color: theme.muted }]}>
-                {pinSub || `${pinCoords.latitude.toFixed(4)}, ${pinCoords.longitude.toFixed(4)}`}
-              </Text>
-            </View>
-            {reversingPin && <ActivityIndicator size="small" color={theme.accent} />}
-          </View>
-
-          <View style={styles.pinActions}>
-            <Pressable
-              onPress={() => setPinTarget(null)}
-              style={[styles.pinCancelBtn, { borderColor: theme.border, backgroundColor: theme.surface2 }]}
-            >
-              <Text style={[styles.pinCancelTxt, { color: theme.text }]}>Cancel</Text>
-            </Pressable>
-            <Pressable
-              onPress={confirmPin}
-              style={[
-                styles.pinConfirmBtn,
-                { backgroundColor: pinTarget === "origin" ? theme.accent : theme.routeC },
-              ]}
-            >
-              <Text style={styles.pinConfirmTxt}>
-                Set {pinTarget === "origin" ? "Start (A)" : "Destination (B)"}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      )}
-
-      {/* Bottom Summary & Congestion Control Sheet */}
-      {!pinTarget && (
-      <View style={[styles.bottomCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <Pressable onPress={() => setSheetExpanded((v) => !v)} style={styles.sheetHeader}>
-          <View style={styles.countsRow}>
-            <Text style={[styles.countPill, { color: theme.red }]}>
-              ● {assess?.counts.red ?? "–"} Red
-            </Text>
-            <Text style={[styles.countPill, { color: theme.amber }]}>
-              ● {assess?.counts.amber ?? "–"} Amber
-            </Text>
-            <Text style={[styles.countPill, { color: theme.green }]}>
-              ● {assess?.counts.green ?? "–"} Clear
-            </Text>
-          </View>
-          {loading ? (
-            <ActivityIndicator size="small" color={theme.accent} />
-          ) : (
-            <Ionicons
-              name={sheetExpanded ? "chevron-down" : "chevron-up"}
-              size={18}
-              color={theme.muted}
-            />
-          )}
-        </Pressable>
-
-        {error && (
-          <Pressable
-            onPress={props.onRetry}
-            style={[styles.banner, { borderLeftColor: theme.red, backgroundColor: theme.surface2 }]}
-          >
-            <Text style={[styles.bannerText, { color: theme.red }]}>{error} (Tap to retry)</Text>
-          </Pressable>
-        )}
-
-        {sheetExpanded && assess && (
-          <View style={styles.sheetBody}>
-            <View
-              style={[
-                styles.banner,
-                { borderLeftColor: statusBanner.color, backgroundColor: theme.surface2 },
-              ]}
-            >
-              <Text style={[styles.bannerText, { color: theme.text }]}>{statusBanner.text}</Text>
-            </View>
-
-            {split && options.length > 0 && (
-              <View
-                style={[
-                  styles.congestionBox,
-                  { borderColor: theme.border, backgroundColor: theme.surface2 },
-                ]}
-              >
-                <View style={styles.congHead}>
-                  <Text style={[styles.congTitle, { color: theme.text }]}>
-                    Traffic Split ({split.routes_used} route{split.routes_used > 1 ? "s" : ""})
+        <View style={styles.sheetAnchor}>
+          <GlassSurface theme={theme} style={styles.sheet}>
+            <View style={styles.grabHandle} />
+            <View style={styles.pinBarTop}>
+              <View style={[styles.modeTrack, { flex: 1, backgroundColor: theme.insetBg }]}>
+                <Pressable
+                  onPress={() => setPinTarget("origin")}
+                  style={[styles.modeBtn, pinTarget === "origin" && { backgroundColor: theme.surface }]}
+                >
+                  <Text style={[styles.modeTxt, { color: pinTarget === "origin" ? theme.accent : theme.muted }]}>
+                    Start (A)
                   </Text>
-                  <Text style={[styles.congTime, { color: theme.green }]}>
-                    {split.min_split} min vs {split.min_all_first} min single
+                </Pressable>
+                <Pressable
+                  onPress={() => setPinTarget("dest")}
+                  style={[styles.modeBtn, pinTarget === "dest" && { backgroundColor: theme.surface }]}
+                >
+                  <Text style={[styles.modeTxt, { color: pinTarget === "dest" ? theme.red : theme.muted }]}>
+                    Destination (B)
+                  </Text>
+                </Pressable>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancel pin selection"
+                hitSlop={8}
+                onPress={() => setPinTarget(null)}
+                style={[styles.circleBtn, { backgroundColor: theme.insetBg }]}
+              >
+                <Ionicons name="close" size={18} color={theme.text} />
+              </Pressable>
+            </View>
+
+            <View style={[styles.insetCard, { backgroundColor: theme.insetBg, padding: 12 }]}>
+              <View style={styles.pinInfoRow}>
+                <Ionicons
+                  name="location"
+                  size={20}
+                  color={pinTarget === "origin" ? theme.accent : theme.red}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={[styles.resultName, { color: theme.text }]}>
+                    {pinLabel}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.resultSub, { color: theme.muted }]}>
+                    {pinSub || `${pinCoords.latitude.toFixed(4)}, ${pinCoords.longitude.toFixed(4)}`}
                   </Text>
                 </View>
+                {reversingPin && <ActivityIndicator size="small" color={theme.accent} />}
+              </View>
+            </View>
 
-                <View style={styles.chipRow}>
-                  {DEMAND_PRESETS.map((dp) => {
-                    const active = props.demand === dp.value;
+            <Pressable
+              onPress={confirmPin}
+              style={[styles.primaryCta, { backgroundColor: theme.accent }]}
+            >
+              <Text style={styles.primaryCtaTxt}>
+                Set {pinTarget === "origin" ? "Start Point" : "Destination"}
+              </Text>
+            </Pressable>
+          </GlassSurface>
+        </View>
+      )}
+
+      {/* Active Navigation Mini-Bar (Apple HIG: ≥44pt touch targets, single prominent End CTA, Re-center when panned) */}
+      {!pinTarget && activeGo && activeCard && (
+        <View style={styles.sheetAnchor}>
+          {!followUser && livePos && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Re-center map on live location"
+              onPress={() => {
+                setFollowUser(true);
+                focusCameraOnPoint(livePos.latitude, livePos.longitude, livePos.heading);
+              }}
+              style={styles.recenterAnchor}
+            >
+              <GlassSurface theme={theme} style={styles.recenterPill}>
+                <Ionicons name="navigate" size={16} color={theme.accent} />
+                <Text style={[styles.recenterTxt, { color: theme.accent }]}>Re-center</Text>
+              </GlassSurface>
+            </Pressable>
+          )}
+          <GlassSurface theme={theme} style={styles.goBar}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.goMin, { color: theme.text }]}>{activeCard.min} min</Text>
+              <Text numberOfLines={1} style={[styles.goMeta, { color: theme.muted }]}>
+                {livePos && props.destPlace.lat !== undefined && props.destPlace.lon !== undefined
+                  ? `${haversineKm(livePos.latitude, livePos.longitude, props.destPlace.lat, props.destPlace.lon).toFixed(1)} km left`
+                  : `${activeCard.km} km`}
+                {activeCard.fuelInr ? ` · ~₹${activeCard.fuelInr} fuel` : ""}
+              </Text>
+              <Text numberOfLines={1} style={[styles.goSub, { color: theme.muted }]}>
+                {activeCard.subtitle}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="End trip navigation"
+              onPress={() => {
+                setActiveGo(false);
+                if (usual) fitRouteOnMap(usual.latlon, 380);
+              }}
+              style={[styles.endBtn, { backgroundColor: theme.red }]}
+            >
+              <Text style={styles.endBtnTxt}>End</Text>
+            </Pressable>
+          </GlassSurface>
+        </View>
+      )}
+
+      {/* Main Unified Frosted-Glass Directions Sheet (Apple Maps style, swipeable) */}
+      {!pinTarget && !activeGo && (
+        <Animated.View style={[styles.sheetAnchor, { transform: [{ translateY: dragY }] }]}>
+          <GlassSurface theme={theme} style={styles.sheet}>
+            {/* Drag Handle + Header Row respond to vertical swipe down/up */}
+            <View {...sheetPan.panHandlers}>
+              <Pressable onPress={() => toggleCollapsed()} style={styles.grabArea}>
+                <View style={[styles.grabHandle, { backgroundColor: theme.muted, opacity: 0.4 }]} />
+              </Pressable>
+
+              <View style={styles.sheetHeaderRow}>
+                <Text style={[styles.directionsTitle, { color: theme.text }]}>Directions</Text>
+                <View style={styles.headerActions}>
+                  {loading && <ActivityIndicator size="small" color={theme.accent} />}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Open settings"
+                    hitSlop={6}
+                    onPress={props.onOpenSettings}
+                    style={[styles.circleBtn, { backgroundColor: theme.insetBg }]}
+                  >
+                    <Ionicons name="settings-outline" size={17} color={theme.text} />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={sheetCollapsed ? "Expand directions" : "Collapse directions"}
+                    hitSlop={6}
+                    onPress={() => toggleCollapsed()}
+                    style={[styles.circleBtn, { backgroundColor: theme.insetBg }]}
+                  >
+                    <Ionicons
+                      name={sheetCollapsed ? "chevron-up" : "chevron-down"}
+                      size={18}
+                      color={theme.text}
+                    />
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
+            {!sheetCollapsed && (
+              <>
+                {/* Mode Segmented Pill Bar */}
+                <View style={[styles.modeTrack, { backgroundColor: theme.insetBg }]}>
+                  {(
+                    [
+                      ["live", "Live ML", "cloud-outline"],
+                      ["replay", "19 May", "rainy-outline"],
+                      ["scenario", "Scenario", "options-outline"],
+                    ] as [AssessMode, string, keyof typeof Ionicons.glyphMap][]
+                  ).map(([m, label, icon]) => {
+                    const active = props.mode === m;
                     return (
                       <Pressable
-                        key={dp.label}
-                        onPress={() => props.onChangeDemand(dp.value)}
+                        key={m}
+                        onPress={() => props.onChangeMode(m)}
                         style={[
-                          styles.chip,
-                          {
-                            borderColor: active ? theme.accent : theme.border,
-                            backgroundColor: active ? theme.accentSoft : theme.surface,
-                          },
+                          styles.modeBtn,
+                          active && [styles.modeBtnActive, { backgroundColor: theme.surface }],
                         ]}
                       >
-                        <Text
-                          style={[styles.chipText, { color: active ? theme.accent : theme.muted }]}
-                        >
-                          {dp.label}
+                        <Ionicons
+                          name={icon}
+                          size={15}
+                          color={active ? theme.text : theme.muted}
+                        />
+                        <Text style={[styles.modeTxt, { color: active ? theme.text : theme.muted }]}>
+                          {label}
                         </Text>
                       </Pressable>
                     );
                   })}
                 </View>
 
-                <View style={styles.optRow}>
-                  {options.map((opt, idx) => (
-                    <View
-                      key={opt.label}
-                      style={[
-                        styles.optBadge,
-                        {
-                          borderColor: routeColors[idx % routeColors.length],
-                          backgroundColor: theme.surface,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[styles.optLbl, { color: routeColors[idx % routeColors.length] }]}
-                      >
-                        Route {opt.label} · {Math.round(opt.share * 100)}%
-                      </Text>
-                      <Text style={[styles.optVal, { color: theme.text }]}>
-                        {opt.km}km · {opt.min_split}m{opt.fuel_inr ? ` · ₹${opt.fuel_inr}` : ""}
-                      </Text>
+                {/* Grouped Inset From / To Card */}
+                <View style={[styles.insetCard, { backgroundColor: theme.insetBg }]}>
+                  <View style={styles.fromToWrap}>
+                    <View style={{ flex: 1 }}>
+                      <Pressable onPress={() => setPickerFor("origin")} style={styles.fromToRow}>
+                        <View style={[styles.fromDot, { backgroundColor: theme.accent }]} />
+                        <Text numberOfLines={1} style={[styles.fromToTxt, { color: theme.text }]}>
+                          {props.originPlace.isGps
+                            ? `Your Location (${props.originPlace.name})`
+                            : props.originPlace.name}
+                        </Text>
+                      </Pressable>
+                      <View style={[styles.fromToDivider, { backgroundColor: theme.border }]} />
+                      <Pressable onPress={() => setPickerFor("dest")} style={styles.fromToRow}>
+                        <View style={[styles.toSquare, { backgroundColor: theme.red }]} />
+                        <Text numberOfLines={1} style={[styles.fromToTxt, { color: theme.text }]}>
+                          {props.destPlace.name}
+                        </Text>
+                      </Pressable>
                     </View>
-                  ))}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Swap start and destination"
+                      hitSlop={8}
+                      onPress={props.onSwap}
+                      style={styles.inlineSwap}
+                    >
+                      <Ionicons name="swap-vertical" size={18} color={theme.muted} />
+                    </Pressable>
+                  </View>
                 </View>
-              </View>
+
+                {/* Inline Filter Pills (Now / Traffic / Alerts) */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.filterPillsRow}
+                >
+                  {props.mode !== "replay" && (
+                    <Pressable
+                      onPress={cycleModeParam}
+                      style={[styles.filterPill, { backgroundColor: theme.insetBg }]}
+                    >
+                      <Text style={[styles.filterPillTxt, { color: theme.text }]}>
+                        {props.mode === "live"
+                          ? DAY_LABELS[props.mlDay]
+                          : props.rainToday === 0
+                          ? "Dry (0 mm/h)"
+                          : `${props.rainToday} mm/h`}
+                      </Text>
+                      <Ionicons name="chevron-down" size={13} color={theme.muted} />
+                    </Pressable>
+                  )}
+
+                  <Pressable
+                    onPress={cycleDemand}
+                    style={[styles.filterPill, { backgroundColor: theme.insetBg }]}
+                  >
+                    <Text style={[styles.filterPillTxt, { color: theme.text }]}>
+                      Traffic: {demandLabel}
+                    </Text>
+                    <Ionicons name="chevron-down" size={13} color={theme.muted} />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={props.onOpenAlerts}
+                    style={[styles.filterPill, { backgroundColor: theme.insetBg }]}
+                  >
+                    <Text style={[styles.filterPillTxt, { color: theme.text }]}>
+                      Alerts ({redCount + amberCount})
+                    </Text>
+                    <Ionicons name="chevron-forward" size={13} color={theme.muted} />
+                  </Pressable>
+                </ScrollView>
+
+                {error && (
+                  <Pressable
+                    onPress={props.onRetry}
+                    style={[styles.errBanner, { backgroundColor: theme.insetBg }]}
+                  >
+                    <Text style={[styles.errTxt, { color: theme.red }]}>{error} (Tap to retry)</Text>
+                  </Pressable>
+                )}
+
+                {/* Route Option Cards with Apple-green GO button */}
+                <ScrollView
+                  style={{ maxHeight: 220 }}
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8 }}
+                >
+                  {routeCards.map((rc) => {
+                    const isSel = rc.idx === selectedIdx;
+                    return (
+                      <Pressable
+                        key={rc.key}
+                        onPress={() => setSelectedIdx(rc.idx)}
+                        style={[
+                          styles.routeCard,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: isSel ? theme.accent : theme.border,
+                            borderWidth: isSel ? 1.5 : StyleSheet.hairlineWidth,
+                          },
+                        ]}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.routeCardMin, { color: theme.text }]}>
+                            {rc.min} min
+                          </Text>
+                          <Text style={[styles.routeCardMeta, { color: theme.muted }]}>
+                            {rc.km} km{rc.fuelInr ? ` · ₹${rc.fuelInr} fuel` : ""}
+                            {rc.badge ? ` · ${rc.badge}` : ""}
+                          </Text>
+                          <Text numberOfLines={1} style={[styles.routeCardNote, { color: theme.muted }]}>
+                            {rc.subtitle}
+                          </Text>
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Start navigation on route taking ${rc.min} minutes`}
+                          onPress={() => {
+                            setSelectedIdx(rc.idx);
+                            setActiveGo(true);
+                          }}
+                          style={[styles.goBtn, { backgroundColor: theme.goGreen }]}
+                        >
+                          <Text style={styles.goBtnTxt}>GO</Text>
+                        </Pressable>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </>
             )}
-          </View>
-        )}
-      </View>
+          </GlassSurface>
+        </Animated.View>
       )}
 
-      {/* Google Maps-Style Address Search Modal */}
-      <Modal visible={pickerFor !== null} animationType="slide" onRequestClose={() => setPickerFor(null)}>
+      {/* Address Search Modal (Clean Light/Dark Glass Style) */}
+      <Modal
+        visible={pickerFor !== null}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setPickerFor(null)}
+      >
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={[styles.searchScreen, { backgroundColor: theme.bg }]}
@@ -678,15 +1194,16 @@ export default function RouteScreen(props: Props) {
               { backgroundColor: theme.surface, borderBottomColor: theme.border },
             ]}
           >
-            <Pressable onPress={() => setPickerFor(null)} style={styles.backBtn}>
-              <Ionicons name="arrow-back" size={22} color={theme.text} />
-            </Pressable>
-            <View
-              style={[
-                styles.searchInputWrap,
-                { backgroundColor: theme.surface2, borderColor: theme.border },
-              ]}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close search"
+              hitSlop={8}
+              onPress={() => setPickerFor(null)}
+              style={styles.backBtn}
             >
+              <Ionicons name="chevron-back" size={24} color={theme.accent} />
+            </Pressable>
+            <View style={[styles.searchInputWrap, { backgroundColor: theme.insetBg }]}>
               <Ionicons name="search" size={16} color={theme.muted} />
               <TextInput
                 autoFocus
@@ -694,8 +1211,8 @@ export default function RouteScreen(props: Props) {
                 onChangeText={setQuery}
                 placeholder={
                   pickerFor === "origin"
-                    ? "Search start address in Bengaluru..."
-                    : "Search destination in Bengaluru..."
+                    ? "Search start in Bengaluru"
+                    : "Search destination in Bengaluru"
                 }
                 placeholderTextColor={theme.muted}
                 style={[styles.searchInput, { color: theme.text }]}
@@ -712,7 +1229,6 @@ export default function RouteScreen(props: Props) {
           </View>
 
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.searchList}>
-            {/* GPS option when selecting start point */}
             {pickerFor === "origin" && query.trim().length < 2 && (
               <Pressable
                 onPress={() => {
@@ -722,35 +1238,29 @@ export default function RouteScreen(props: Props) {
                 }}
                 style={[styles.resultRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
               >
-                <Ionicons name="locate" size={18} color={theme.accent} />
+                <Ionicons name="navigate" size={18} color={theme.accent} />
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.resultName, { color: theme.accent }]}>
-                    My Location (Live GPS)
-                  </Text>
-                  <Text style={[styles.resultSub, { color: theme.muted }]}>
-                    Use your phone&apos;s current coordinates
-                  </Text>
+                  <Text style={[styles.resultName, { color: theme.accent }]}>Your Location</Text>
+                  <Text style={[styles.resultSub, { color: theme.muted }]}>Live GPS coordinates</Text>
                 </View>
               </Pressable>
             )}
 
-            {/* Choose on Map (Pin Drop) option */}
             {query.trim().length < 2 && pickerFor && (
               <Pressable
                 onPress={() => enterPinMode(pickerFor)}
                 style={[styles.resultRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
               >
-                <Ionicons name="map-outline" size={18} color={theme.routeC} />
+                <Ionicons name="map-outline" size={18} color={theme.red} />
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.resultName, { color: theme.text }]}>Choose on map</Text>
+                  <Text style={[styles.resultName, { color: theme.text }]}>Choose on Map</Text>
                   <Text style={[styles.resultSub, { color: theme.muted }]}>
-                    Pan or tap the map to drop a pin anywhere in Bengaluru
+                    Pan or tap anywhere in Bengaluru
                   </Text>
                 </View>
               </Pressable>
             )}
 
-            {/* Live Search Results */}
             {query.trim().length >= 2 && (
               <>
                 {searchErr && (
@@ -758,7 +1268,7 @@ export default function RouteScreen(props: Props) {
                 )}
                 {!searching && !searchErr && searchResults.length === 0 && (
                   <Text style={[styles.sectionNote, { color: theme.muted }]}>
-                    No matching Bengaluru addresses found for &quot;{query.trim()}&quot;.
+                    No results found for &quot;{query.trim()}&quot;.
                   </Text>
                 )}
                 {searchResults.map((item, idx) => (
@@ -782,10 +1292,9 @@ export default function RouteScreen(props: Props) {
               </>
             )}
 
-            {/* Recent Searches (when search input is empty) */}
             {query.trim().length < 2 && recentPlaces.length > 0 && (
               <>
-                <Text style={[styles.sectionHdr, { color: theme.muted }]}>RECENT SEARCHES</Text>
+                <Text style={[styles.sectionHdr, { color: theme.muted }]}>RECENTS</Text>
                 {recentPlaces.map((item, idx) => (
                   <Pressable
                     key={`rec-${item.name}-${idx}`}
@@ -807,17 +1316,16 @@ export default function RouteScreen(props: Props) {
               </>
             )}
 
-            {/* Popular Bengaluru Landmarks (when search input is empty) */}
             {query.trim().length < 2 && (
               <>
-                <Text style={[styles.sectionHdr, { color: theme.muted }]}>POPULAR BENGALURU SPOTS</Text>
+                <Text style={[styles.sectionHdr, { color: theme.muted }]}>BENGALURU LANDMARKS</Text>
                 {places.map((p) => (
                   <Pressable
                     key={p.name}
                     onPress={() =>
                       handlePickResult({
                         name: p.name,
-                        subtitle: "Bengaluru landmark",
+                        subtitle: "Bengaluru",
                         lat: p.lat,
                         lon: p.lon,
                       })
@@ -828,9 +1336,7 @@ export default function RouteScreen(props: Props) {
                     ]}
                   >
                     <Ionicons name="bookmark-outline" size={16} color={theme.muted} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.resultName, { color: theme.text }]}>{p.name}</Text>
-                    </View>
+                    <Text style={[styles.resultName, { color: theme.text }]}>{p.name}</Text>
                   </Pressable>
                 ))}
               </>
@@ -844,130 +1350,266 @@ export default function RouteScreen(props: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  topCard: {
+  topLeftAnchor: { position: "absolute", top: 12, left: 14 },
+  weatherPill: { borderRadius: 16, paddingHorizontal: 11, paddingVertical: 7, gap: 2 },
+  weatherTop: { flexDirection: "row", alignItems: "center", gap: 5 },
+  weatherVal: { fontSize: 13, fontWeight: "700" },
+  weatherBottom: { flexDirection: "row", alignItems: "center", gap: 5 },
+  weatherSub: { fontSize: 11, fontWeight: "600" },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+
+  rightToolsAnchor: {
     position: "absolute",
-    top: 10,
-    left: 10,
-    right: 10,
-    borderRadius: 6,
-    borderWidth: 1,
-    padding: 8,
-    gap: 6,
-  },
-  segmented: {
-    flexDirection: "row",
-    borderWidth: 1,
-    borderRadius: 4,
-    padding: 2,
-  },
-  segBtn: {
-    flex: 1,
-    paddingVertical: 5,
-    alignItems: "center",
-    borderRadius: 3,
-  },
-  segText: { fontSize: 12, fontWeight: "600" },
-  routeRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  routeInputs: { flex: 1, gap: 4 },
-  placeBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderRadius: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    top: 12,
+    right: 14,
+    zIndex: 30,
+    elevation: 20,
+    alignItems: "flex-end",
     gap: 8,
   },
-  badgeA: {
-    color: "#fff",
-    fontSize: 10,
-    fontWeight: "700",
-    width: 16,
-    height: 16,
-    textAlign: "center",
-    lineHeight: 16,
-    borderRadius: 2,
-    overflow: "hidden",
+  toolsPill: { borderRadius: 22, width: 44, alignItems: "center", paddingVertical: 4 },
+  toolBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  toolDivider: { width: 26, height: StyleSheet.hairlineWidth },
+  layersPopover: { borderRadius: 16, width: 196, paddingHorizontal: 14, paddingVertical: 6 },
+  layerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 6,
   },
-  badgeB: {
-    fontSize: 10,
-    fontWeight: "700",
-    width: 16,
-    height: 16,
-    textAlign: "center",
-    lineHeight: 16,
-    borderRadius: 2,
-    overflow: "hidden",
+  layerTxt: { fontSize: 13, fontWeight: "500" },
+  hairline: { height: StyleSheet.hairlineWidth },
+
+  routeBubble: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.18,
+    shadowRadius: 4,
+    elevation: 3,
   },
-  placeText: { fontSize: 12, fontWeight: "500", flex: 1 },
-  swapBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 4,
-    borderWidth: 1,
+  routeBubbleMin: { fontSize: 13, fontWeight: "700" },
+  routeBubbleSub: { fontSize: 11, color: "rgba(255,255,255,0.92)", fontWeight: "500" },
+  floatPinWrap: { alignItems: "center", paddingBottom: 2 },
+  hsPinHead: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: "#fff",
     alignItems: "center",
     justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 5,
   },
-  chipRow: { flexDirection: "row", gap: 4 },
-  chip: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 4,
-    paddingVertical: 4,
+  hsPinInnerDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#fff" },
+  floatPinShadow: {
+    width: 10,
+    height: 4,
+    borderRadius: 5,
+    backgroundColor: "rgba(0,0,0,0.28)",
+    marginTop: 3,
+  },
+  endPinHead: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2.5,
+    borderColor: "#fff",
     alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.32,
+    shadowRadius: 5,
+    elevation: 6,
   },
-  chipText: { fontSize: 11, fontWeight: "600" },
-  bottomCard: {
-    position: "absolute",
-    bottom: 10,
-    left: 10,
-    right: 10,
-    borderRadius: 6,
-    borderWidth: 1,
-    padding: 10,
+  endPinTxt: { color: "#fff", fontSize: 13, fontWeight: "800" },
+  endPinTip: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 5,
+    borderRightWidth: 5,
+    borderTopWidth: 6,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    marginTop: -2,
   },
-  sheetHeader: {
+  floatPinShadowLg: {
+    width: 14,
+    height: 5,
+    borderRadius: 7,
+    backgroundColor: "rgba(0,0,0,0.3)",
+    marginTop: 2,
+  },
+
+  sheetAnchor: { position: "absolute", left: 10, right: 10, bottom: 10 },
+  sheet: { borderRadius: 26, paddingHorizontal: 16, paddingBottom: 14, paddingTop: 6, gap: 10 },
+  grabArea: { alignItems: "center", paddingTop: 6, paddingBottom: 10 },
+  grabHandle: { width: 42, height: 5, borderRadius: 3, alignSelf: "center" },
+  sheetHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  countsRow: { flexDirection: "row", gap: 12 },
-  countPill: { fontSize: 12, fontWeight: "700" },
-  sheetBody: { marginTop: 8, gap: 8 },
-  banner: {
-    borderLeftWidth: 3,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 3,
+  directionsTitle: { fontSize: 22, fontWeight: "700", letterSpacing: -0.4 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
+  circleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  bannerText: { fontSize: 12, fontWeight: "500" },
-  congestionBox: {
-    borderWidth: 1,
-    borderRadius: 4,
-    padding: 8,
-    gap: 6,
-  },
-  congHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  congTitle: { fontSize: 12, fontWeight: "700" },
-  congTime: { fontSize: 11, fontWeight: "600" },
-  optRow: { flexDirection: "row", gap: 6 },
-  optBadge: {
+
+  modeTrack: { flexDirection: "row", borderRadius: 18, padding: 3 },
+  modeBtn: {
     flex: 1,
-    borderWidth: 1,
-    borderRadius: 4,
-    paddingVertical: 5,
-    paddingHorizontal: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    paddingVertical: 7,
+    borderRadius: 15,
+  },
+  modeBtnActive: {
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  modeTxt: { fontSize: 12, fontWeight: "600" },
+
+  insetCard: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 4 },
+  fromToWrap: { flexDirection: "row", alignItems: "center" },
+  fromToRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
+  fromDot: { width: 10, height: 10, borderRadius: 5 },
+  toSquare: { width: 10, height: 10, borderRadius: 3 },
+  fromToTxt: { fontSize: 15, fontWeight: "500", flex: 1 },
+  fromToDivider: { height: StyleSheet.hairlineWidth, marginLeft: 20 },
+  inlineSwap: { paddingLeft: 10, paddingVertical: 12 },
+
+  filterPillsRow: { gap: 8, paddingVertical: 2 },
+  filterPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+  },
+  filterPillTxt: { fontSize: 13, fontWeight: "600" },
+
+  errBanner: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  errTxt: { fontSize: 12, fontWeight: "600" },
+
+  routeCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 16,
+    padding: 13,
+    gap: 12,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  routeCardMin: { fontSize: 20, fontWeight: "700", letterSpacing: -0.3 },
+  routeCardMeta: { fontSize: 12, fontWeight: "500", marginTop: 1 },
+  routeCardNote: { fontSize: 12, marginTop: 2 },
+  goBtn: {
+    width: 60,
+    height: 46,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  goBtnTxt: { color: "#fff", fontSize: 16, fontWeight: "800", letterSpacing: 0.4 },
+
+  goBar: {
+    borderRadius: 22,
+    padding: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  goMin: { fontSize: 24, fontWeight: "800", letterSpacing: -0.4 },
+  goMeta: { fontSize: 13, fontWeight: "600", marginTop: 2 },
+  goSub: { fontSize: 12, marginTop: 2 },
+  endBtn: {
+    minWidth: 68,
+    minHeight: 44,
+    borderRadius: 14,
+    paddingHorizontal: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  endBtnTxt: { color: "#fff", fontSize: 15, fontWeight: "700" },
+  recenterAnchor: { alignSelf: "flex-start", marginBottom: 8 },
+  recenterPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 22,
+  },
+  recenterTxt: { fontSize: 14, fontWeight: "700" },
+  livePuckHalo: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "rgba(0, 122, 255, 0.22)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  livePuckCore: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 3,
+    borderColor: "#fff",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 3,
+    elevation: 4,
+  },
+
+  centerPinWrap: {
+    position: "absolute",
+    top: "50%",
+    left: "50%",
+    marginLeft: -21,
+    marginTop: -40,
     alignItems: "center",
   },
-  optLbl: { fontSize: 10, fontWeight: "700" },
-  optVal: { fontSize: 10, fontWeight: "500", marginTop: 1 },
-  searchScreen: { flex: 1, paddingTop: Platform.OS === "ios" ? 48 : 12 },
+  centerPinDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "rgba(0,0,0,0.4)",
+    marginTop: -4,
+  },
+  pinBarTop: { flexDirection: "row", alignItems: "center", gap: 8 },
+  pinInfoRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  primaryCta: { borderRadius: 14, paddingVertical: 13, alignItems: "center" },
+  primaryCtaTxt: { color: "#fff", fontSize: 15, fontWeight: "700" },
+
+  searchScreen: { flex: 1, paddingTop: Platform.OS === "ios" ? 14 : 12 },
   searchHeader: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 10,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 8,
   },
   backBtn: { padding: 4 },
@@ -975,72 +1617,23 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1,
-    borderRadius: 6,
+    borderRadius: 12,
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingVertical: 8,
     gap: 8,
   },
-  searchInput: { flex: 1, fontSize: 14, padding: 0 },
-  searchList: { padding: 12, gap: 6 },
+  searchInput: { flex: 1, fontSize: 15, padding: 0 },
+  searchList: { padding: 14, gap: 8 },
   sectionHdr: { fontSize: 11, fontWeight: "700", letterSpacing: 0.6, marginTop: 8, marginBottom: 2 },
-  sectionNote: { fontSize: 12, paddingVertical: 8 },
+  sectionNote: { fontSize: 13, paddingVertical: 8 },
   resultRow: {
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1,
-    borderRadius: 5,
-    padding: 11,
-    gap: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    padding: 13,
+    gap: 12,
   },
-  resultName: { fontSize: 14, fontWeight: "600" },
-  resultSub: { fontSize: 11, marginTop: 2 },
-  centerPinWrap: {
-    position: "absolute",
-    top: "50%",
-    left: "50%",
-    marginLeft: -20,
-    marginTop: -38,
-    alignItems: "center",
-  },
-  centerPinIcon: {
-    textShadowColor: "rgba(0,0,0,0.35)",
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 4,
-  },
-  centerPinDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    marginTop: -4,
-  },
-  pinBar: {
-    position: "absolute",
-    bottom: 12,
-    left: 12,
-    right: 12,
-    borderRadius: 6,
-    borderWidth: 1,
-    padding: 12,
-    gap: 10,
-  },
-  pinBarTop: { flexDirection: "row", alignItems: "center", gap: 8 },
-  pinInfoRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  pinActions: { flexDirection: "row", gap: 8 },
-  pinCancelBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 4,
-    paddingVertical: 10,
-    alignItems: "center",
-  },
-  pinCancelTxt: { fontSize: 13, fontWeight: "600" },
-  pinConfirmBtn: {
-    flex: 2,
-    borderRadius: 4,
-    paddingVertical: 10,
-    alignItems: "center",
-  },
-  pinConfirmTxt: { color: "#fff", fontSize: 13, fontWeight: "700" },
+  resultName: { fontSize: 15, fontWeight: "600" },
+  resultSub: { fontSize: 12, marginTop: 2 },
 });

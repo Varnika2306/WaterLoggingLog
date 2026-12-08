@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
   statRow: { flexDirection: "row", gap: 6 },
   statTile: { flex: 1, borderWidth: 1, borderRadius: 4, padding: 8 },
   statVal: { fontSize: 18, fontWeight: "700" },
-  statLbl: { fontSize: 10, marginTop: 2 },
+  statLbl: { fontSize: 11, marginTop: 2 },
   segmented: { flexDirection: "row", borderWidth: 1, borderRadius: 4, padding: 2 },
   segBtn: { flex: 1, paddingVertical: 6, alignItems: "center", borderRadius: 3 },
   segText: { fontSize: 12, fontWeight: "600" },
