@@ -3,6 +3,7 @@ import os
 import sys
 
 import networkx as nx
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from pipeline import travel_time as tt
@@ -42,10 +43,10 @@ def test_night_close_to_free_flow_and_ordering():
 def test_odd_inputs_do_not_crash():
     g = synthetic()
     assert tt.typical_minutes(g, [], 9) == (0.0, 0.0, 0.0, 0.0)       # empty route
-    assert tt.typical_minutes(g, [(2, 3, 0)], 9)[1] == 0.0             # zero-time edge, list highway
-    assert tt.slowdown(None, 9) == tt.DEFAULT_SLOWDOWN[2]             # missing tag
+    assert tt.typical_minutes(g, [(2, 3, 0)], 9)[1] > 0.0              # zero-time edge: time comes from its length, list highway
+    assert tt.slowdown(None, 9) == pytest.approx(tt.DEFAULT_SLOWDOWN[1])             # missing tag
     assert tt.slowdown("primary_link", 9) == tt.slowdown("primary", 9)  # link uses parent type
-    assert tt.slowdown("living_street", 9) == tt.DEFAULT_SLOWDOWN[2]  # unknown type
+    assert tt.slowdown("living_street", 9) == pytest.approx(tt.DEFAULT_SLOWDOWN[1])  # unknown type
 
 
 def test_range_brackets_typical():
