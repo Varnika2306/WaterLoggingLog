@@ -289,6 +289,7 @@ def ml_day_levels(q):
         "fetched_at": time.strftime("%H:%M", time.localtime(fetched)), "gaps_filled": _live.get("gaps_filled", 0)}
 
 
+MAX_SNAP_M = 1500  # a point farther than this from the road graph gets no honest route time
 MAX_BLOCKAGE = 0.95  # a drain 100% blocked has a flood threshold of 0, i.e. rain / 0: treat as 95%
 
 
@@ -358,6 +359,9 @@ def assess(q: Query):
     dest_pt = _resolve_point(q.dest, q.dest_coords, "destination")
     if abs(origin_pt[0] - dest_pt[0]) < 1e-4 and abs(origin_pt[1] - dest_pt[1]) < 1e-4:
         raise HTTPException(400, "start and destination are the same: pick a different destination")
+    for label, pt in (("start", origin_pt), ("destination", dest_pt)):
+        if router.snap_distance_m(*pt) > MAX_SNAP_M:
+            raise HTTPException(400, f"{label} is too far from any mapped road ({MAX_SNAP_M / 1000:.1f} km): pick a point on or near a road")
     blockage = {"default": q.blockage}
     blocked = None
     if q.culvert:
@@ -424,6 +428,10 @@ def assess(q: Query):
         else (25.0 if q.mode == "replay" else float(rain or 0.0))
     )
     res = router.route(origin_pt, dest_pt, a, street, hour=eta_hour, rain_mm_h=rain_avg)
+    if res["usual"] is None and not res["options"]:
+        raise HTTPException(404, "no drivable route between these two points")
+    if res["usual"] is not None and res["usual"]["km"] < 0.05:
+        raise HTTPException(400, "start and destination are on the same road point: pick a different destination")
     cf = model.clear_first(blockage, top=6)
 
     def finite(x, cap=999.0):  # JSON has no inf/NaN; a threshold of ~0 must not break the response
