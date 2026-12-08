@@ -78,6 +78,12 @@ class Router:
         dy = self.node_lonlat[:, 1] - lat
         return self.node_ids[np.argmin(dx * dx + dy * dy)]
 
+    def snap_distance_m(self, lat, lon):
+        """Metres from (lat, lon) to the nearest road-graph node. Far from every road means no honest route."""
+        dx = (self.node_lonlat[:, 0] - lon) * np.cos(np.radians(lat))
+        dy = self.node_lonlat[:, 1] - lat
+        return float(np.sqrt(np.min(dx * dx + dy * dy))) * 111_320.0
+
     def zones(self, assessed):
         """Circular flood zones (UTM) around red and amber hotspots."""
         rows = []
@@ -101,31 +107,40 @@ class Router:
         """Generalized time + fuel/distance cost in equivalent seconds."""
         return d["travel_time"] + d["length"] * DIST_COST_S_PER_M
 
+    def _best_key(self, u, v, blocked=frozenset(), slow=frozenset(), heavy=frozenset(), extra=None):
+        """(key, weight) of the parallel segment u->v the router would drive on, or (None, None) if all are blocked.
+        The single rule for choosing between parallel segments: _path, _edges and _describe all use it, so the
+        km, minutes and flood flags we report belong to the segment the path really takes."""
+        best_k, best = None, None
+        for k, d in self.g[u][v].items():
+            e = (u, v, k)
+            if e in blocked:
+                continue
+            risk_mult = FALLBACK_RED_PENALTY if e in heavy else AMBER_PENALTY if e in slow else 1.0
+            w = self._edge_base_cost(d) * risk_mult
+            if extra:
+                w *= extra.get(e, 1.0)
+            if best is None or w < best:
+                best_k, best = k, w
+        return best_k, best
+
     def _path(self, s, t, blocked=frozenset(), slow=frozenset(), heavy=frozenset(), extra=None):
         """Lowest generalized-cost path (time + fuel/distance + flood risk) avoiding `blocked`."""
         def weight(u, v, data):
-            best = None
-            for k, d in data.items():
-                if (u, v, k) in blocked:
-                    continue
-                e = (u, v, k)
-                risk_mult = FALLBACK_RED_PENALTY if e in heavy else AMBER_PENALTY if e in slow else 1.0
-                w = self._edge_base_cost(d) * risk_mult
-                if extra:
-                    w *= extra.get(e, 1.0)
-                best = w if best is None or w < best else best
-            return best  # None hides the edge from Dijkstra
+            return self._best_key(u, v, blocked, slow, heavy, extra)[1]  # None hides the edge from Dijkstra
 
         try:
             return nx.shortest_path(self.g, s, t, weight=weight)
         except nx.NetworkXNoPath:
             return None
 
-    def _describe(self, path, zones, street=None, hour=None, rain_mm_h=0.0, slow=frozenset(), blocked=frozenset()):
+    def _describe(self, path, zones, street=None, ctx=None, hour=None, rain_mm_h=0.0, slow=frozenset(), blocked=frozenset()):
+        """ctx: (blocked, slow, heavy) the path was found with, so parallel segments resolve the same way.
+        hour, rain_mm_h, slow, blocked: inputs for the typical-traffic time of the route."""
         coords, length, time = [], 0.0, 0.0
         street_hits = {}
-        for u, v in zip(path[:-1], path[1:]):
-            k = min(self.g[u][v], key=lambda k_: self.g[u][v][k_]["travel_time"])
+        edges = self._edges(path, *(ctx or ()))
+        for (u, v, k) in edges:
             d = self.g[u][v][k]
             if street and (u, v, k) in street["edge_ward"]:
                 status = "red" if (u, v, k) in street["blocked"] else "amber" if (u, v, k) in street["slow"] else None
@@ -143,7 +158,6 @@ class Router:
             crosses = [f"{z.name} ({z.status})" for z in zones.itertuples() if line.intersects(z.geometry)]
         crosses += [f"Flood-prone streets, {w} ({s})" for w, s in street_hits.items()]
         km = length / 1000
-        edges = self._edges(path)
         h = travel_time.now_hour() if hour is None else hour
         free, minutes, low, high = travel_time.typical_minutes(
             self.g, edges, h, rain_mm_h=rain_mm_h, slow=slow, heavy=blocked
@@ -162,10 +176,15 @@ class Router:
             "edges": edges,
         }
 
-    def _edges(self, path):
-        """The (u, v, key) segments a node path uses (lowest generalized cost of parallel segments)."""
-        return [(u, v, min(self.g[u][v], key=lambda k: self._edge_base_cost(self.g[u][v][k])))
-                for u, v in zip(path[:-1], path[1:])]
+    def _edges(self, path, blocked=frozenset(), slow=frozenset(), heavy=frozenset(), extra=None):
+        """The (u, v, key) segments a node path uses (same choice between parallel segments as _path)."""
+        out = []
+        for u, v in zip(path[:-1], path[1:]):
+            k, _ = self._best_key(u, v, blocked, slow, heavy, extra)
+            if k is None:  # every parallel segment blocked: the path was built with heavy/soft rules, take the cheapest
+                k = min(self.g[u][v], key=lambda k_: self._edge_base_cost(self.g[u][v][k_]))
+            out.append((u, v, k))
+        return out
 
     def _within_detour_cap(self, km, minutes, usual_km, usual_min):
         """Reject absurd city-circumference detours relative to the usual route."""
@@ -182,7 +201,7 @@ class Router:
             path = self._path(s, t, blocked, slow, heavy, extra)
             if path is None:
                 break
-            edges = self._edges(path)
+            edges = self._edges(path, blocked, slow, heavy, extra)
             length = {e: self.g.edges[e]["length"] for e in edges}
             km = sum(length.values()) / 1000.0
             minutes = sum(self.g.edges[e]["travel_time"] for e in edges) / 60.0
@@ -251,8 +270,9 @@ class Router:
                 p0 = self._path(s, t, frozenset(), slow, heavy=blocked)
                 paths = [p0] if p0 else [usual]
             fallback = True
+        ctx = (frozenset(), slow, blocked) if fallback else (blocked, slow, frozenset())
         options = [
-            self._describe(p, zones, street, hour=h, rain_mm_h=rain_mm_h, slow=slow, blocked=blocked)
+            self._describe(p, zones, street, ctx, hour=h, rain_mm_h=rain_mm_h, slow=slow, blocked=blocked)
             | {"fallback": fallback}
             for p in paths
         ]
