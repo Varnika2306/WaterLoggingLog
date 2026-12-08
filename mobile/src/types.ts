@@ -67,6 +67,8 @@ export interface AssessQuery {
   dest?: string;
   origin_coords?: [number, number] | null;
   dest_coords?: [number, number] | null;
+  culvert?: string | null; // culvert id from /api/meta, for the what-if
+  culvert_blockage?: number; // 0..1
 }
 
 export interface RoutePath {
@@ -124,7 +126,15 @@ export interface StreetSpot {
   risk?: number;
 }
 
+export interface ClearFirstItem {
+  label: string;
+  threshold_gain_mm_h: number;
+  hotspots_helped: string;
+  upstream_km2: number;
+}
+
 export interface AssessResponse {
+  clear_first?: ClearFirstItem[];
   hotspots: HotspotAssessment[];
   counts: { red: number; amber: number; green: number };
   watch_count: number;
