@@ -61,6 +61,10 @@ function MainApp() {
   const [gpsCoords, setGpsCoords] = useState<[number, number] | null>(null);
 
   const [meta, setMeta] = useState<MetaResponse | null>(null);
+  // Scenario what-if: block one culvert and see the effect on routes and the Clear first list
+  const [culvert, setCulvert] = useState<string | null>(null);
+  const [culvertBlockage, setCulvertBlockage] = useState(0.9);
+  const [blockage, setBlockage] = useState(0.2);
   const [assess, setAssess] = useState<AssessResponse | null>(null);
   const [mlLive, setMlLive] = useState<MlLiveResponse | null>(null);
   const [mlReplay, setMlReplay] = useState<MlReplayResponse | null>(null);
@@ -171,6 +175,9 @@ function MainApp() {
         ml_date: mode === "replay" ? "2025-05-19" : null,
         rain_today: rainToday,
         demand,
+        ...(mode === "scenario"
+          ? { blockage, culvert, culvert_blockage: culvertBlockage }
+          : {}),
         origin: originPlace.name,
         dest: destPlace.name,
         origin_coords:
@@ -188,7 +195,7 @@ function MainApp() {
     } finally {
       setLoading(false);
     }
-  }, [baseUrl, mode, mlDay, rainToday, demand, originPlace, destPlace]);
+  }, [baseUrl, mode, mlDay, rainToday, demand, originPlace, destPlace, blockage, culvert, culvertBlockage]);
 
   useEffect(() => {
     runAssess();
@@ -201,6 +208,13 @@ function MainApp() {
         theme={theme}
         baseUrl={baseUrl}
         places={meta?.places ?? []}
+        culverts={meta?.culverts ?? []}
+        culvert={culvert}
+        onChangeCulvert={setCulvert}
+        blockage={blockage}
+        onChangeBlockage={setBlockage}
+        culvertBlockage={culvertBlockage}
+        onChangeCulvertBlockage={setCulvertBlockage}
         recentPlaces={recentPlaces}
         assess={assess}
         loading={loading}
