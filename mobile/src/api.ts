@@ -1,4 +1,4 @@
-import { NativeModules } from "react-native";
+import { NativeModules, Platform } from "react-native";
 import {
   AssessQuery,
   AssessResponse,
@@ -11,7 +11,22 @@ import {
 
 export const FALLBACK_BASE_URL = "http://192.168.1.10:8000";
 
+// Ports the Expo dev server uses for the web build. There the API is on port 8000 of the same host.
+const EXPO_DEV_PORTS = new Set(["8081", "8082", "19006"]);
+
+function detectWebUrl(): string | null {
+  if (Platform.OS !== "web" || typeof window === "undefined" || !window.location) return null;
+  const { origin, protocol, hostname, port } = window.location;
+  if (!hostname || protocol === "file:") return null;
+  // Served by server.py (or a tunnel): the page and the API share one origin.
+  if (!EXPO_DEV_PORTS.has(port)) return origin;
+  // `npx expo start --web`: the page is on the Expo port, the API is on server.py's port.
+  return `${protocol}//${hostname}:8000`;
+}
+
 function detectExpoHostUrl(): string {
+  const web = detectWebUrl();
+  if (web) return web;
   try {
     const scriptUrl: string | undefined = NativeModules?.SourceCode?.scriptURL;
     if (scriptUrl) {
