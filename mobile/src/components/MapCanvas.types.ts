@@ -68,15 +68,13 @@ export interface MapCanvasHandle {
   animateToRegion(region: MapRegion, durationMs: number): void;
 }
 
-/** Desktop-only data layers. The native map ignores these. */
+/** Desktop-only data layers (web build). The native map ignores these. */
 export interface MapOverlays {
   baseUrl: string;
-  drains: boolean;
-  wards: boolean;
-  /** ward name -> "high" | "medium" | "low" (from /api/ml_replay or /api/ml_live) */
-  wardLevels: Record<string, "high" | "medium" | "low">;
-  /** culvert segment ids to highlight as blocked (what-if), optional */
-  blockedCulvert?: string | null;
+  drains: boolean; // drain network, from /api/drains
+  wards: boolean; // ward risk polygons, from /api/wards coloured by the ML day below
+  wardMode: "live" | "replay";
+  mlDay: number; // 0..3, used when wardMode is "live"
 }
 
 export interface MapCanvasProps {
