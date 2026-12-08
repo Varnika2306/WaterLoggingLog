@@ -215,6 +215,54 @@ def part2_inputs():
             route_checks(name, resp, secs)
 
 
+def part3_sweep():
+    section("4. Place-pair sweep (route time sanity, typical >= free-flow, range brackets typical)")
+    names = PLACES[: max(2, ARGS.pairs + 1)]
+    pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1:]][: ARGS.pairs]
+    if len(PLACES) < 2:
+        record("place pairs", "FAIL", "/api/meta returned fewer than 2 places")
+    for a, b in pairs:
+        st, resp, secs = assess({"origin": a, "dest": b})
+        expect_status(f"{a} -> {b}", st, 200, resp, secs)
+        if st == 200:
+            route_checks(f"{a} -> {b}", resp, secs)
+    section("5. Reverse direction should take a similar time (within 40%)")
+    for a, b in pairs[:4]:
+        s1, r1, _ = assess({"origin": a, "dest": b})
+        s2, r2, _ = assess({"origin": b, "dest": a})
+        if s1 == s2 == 200 and r1["route"].get("safe") and r2["route"].get("safe"):
+            m1, m2 = r1["route"]["safe"]["min"], r2["route"]["safe"]["min"]
+            ratio = max(m1, m2) / max(1, min(m1, m2))
+            record(f"{a} <-> {b}", "PASS" if ratio <= 1.4 else "WARN", f"{m1} min vs {m2} min")
+
+
+def part4_modes():
+    section("6. Modes: live forecast, ML days, replay")
+    for d in range(4):
+        st, resp, secs = assess({"mode": "live", "risk_source": "ml", "ml_day": d})
+        expect_status(f"live ML day {d}", st, (200, 503), resp, secs)
+        if st == 200:
+            route_checks(f"live ML day {d}", resp, secs)
+    st, resp, secs = assess({"mode": "live", "risk_source": "physics"})
+    expect_status("live physics", st, (200, 503), resp, secs)
+    rep = META.get("replay") or {}
+    for label, date in [("replay first day", rep.get("min")), ("replay last day", rep.get("max"))]:
+        if date:
+            st, resp, secs = assess({"mode": "replay", "ml_date": date})
+            expect_status(f"{label} {date}", st, 200, resp, secs)
+            if st == 200:
+                route_checks(label, resp, secs)
+        else:
+            record(label, "WARN", "no replay dates on this machine (ML files missing?)")
+    for path in ["/api/ml_live", "/api/wards", "/api/drains"]:
+        st, resp, secs = call("GET", path)
+        expect_status(path, st, (200, 404, 503), resp, secs)
+        if st == 200 and list(walk_numbers(resp)):
+            record(path + " numbers", "FAIL", "NaN/inf in response")
+
+
+
+
 def finish():
     counts = {k: sum(r["level"] == k for r in RESULTS) for k in ("PASS", "WARN", "FAIL")}
     print(f"\nSUMMARY  PASS {counts['PASS']}  WARN {counts['WARN']}  FAIL {counts['FAIL']}")
@@ -229,4 +277,6 @@ if __name__ == "__main__":
     PLACES, META = [], {}
     part1_basics()
     part2_inputs()
+    part3_sweep()
+    part4_modes()
     finish()
