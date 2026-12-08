@@ -133,6 +133,9 @@ export default function RouteScreen(props: Props) {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [reduceTransparency, setReduceTransparency] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
+  // Desktop-only engineering layers (browser build)
+  const [showDrains, setShowDrains] = useState(false);
+  const [showWards, setShowWards] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -698,6 +701,17 @@ export default function RouteScreen(props: Props) {
         lines={mapLines}
         circles={mapCircles}
         markers={mapMarkers}
+        overlays={
+          Platform.OS === "web"
+            ? {
+                baseUrl: props.baseUrl,
+                drains: showDrains,
+                wards: showWards,
+                wardMode: props.mode === "replay" ? "replay" : "live",
+                mlDay: props.mlDay,
+              }
+            : undefined
+        }
         onUserPan={() => {
           if (activeGo && followUser) setFollowUser(false);
         }}
@@ -821,6 +835,20 @@ export default function RouteScreen(props: Props) {
                 <Switch value={props.showStreetSpots} onValueChange={props.onToggleStreetSpots} />
               </View>
               <View style={[styles.hairline, { backgroundColor: theme.border }]} />
+              {Platform.OS === "web" && (
+                <>
+                  <View style={styles.layerRow}>
+                    <Text style={[styles.layerTxt, { color: theme.text }]}>Drain network</Text>
+                    <Switch value={showDrains} onValueChange={setShowDrains} />
+                  </View>
+                  <View style={[styles.hairline, { backgroundColor: theme.border }]} />
+                  <View style={styles.layerRow}>
+                    <Text style={[styles.layerTxt, { color: theme.text }]}>Ward risk</Text>
+                    <Switch value={showWards} onValueChange={setShowWards} />
+                  </View>
+                  <View style={[styles.hairline, { backgroundColor: theme.border }]} />
+                </>
+              )}
               <View style={styles.layerRow}>
                 <Text style={[styles.layerTxt, { color: theme.text }]}>Dark map</Text>
                 <Switch value={props.darkMode} onValueChange={props.onToggleDarkMode} />
