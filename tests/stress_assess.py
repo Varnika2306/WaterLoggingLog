@@ -261,6 +261,46 @@ def part4_modes():
             record(path + " numbers", "FAIL", "NaN/inf in response")
 
 
+def part5_load():
+    section("7. Repeat and parallel requests")
+    import concurrent.futures as cf
+    times = []
+    for _ in range(3):
+        st, resp, secs = assess({})
+        times.append(secs)
+    record("same request x3", "PASS" if max(times) < ARGS.slow else "WARN", ", ".join(f"{t:.1f}s" for t in times))
+    st0, base, _ = assess({})
+    with cf.ThreadPoolExecutor(6) as ex:
+        outs = list(ex.map(lambda _i: assess({}), range(6)))
+    codes = [o[0] for o in outs]
+    mins = {round(o[1]["route"]["usual"]["min"]) for o in outs if o[0] == 200 and o[1].get("route", {}).get("usual")}
+    if any(c >= 500 or c == 0 for c in codes):
+        record("6 parallel requests", "FAIL", f"status codes {codes}")
+    elif len(mins) > 1:
+        record("6 parallel requests", "WARN", f"same request gave different times {sorted(mins)}")
+    else:
+        record("6 parallel requests", "PASS", f"{codes}, max {max(o[2] for o in outs):.1f}s")
+
+
+def part6_hours():
+    section("8. Time of day (offline check of pipeline/travel_time.py, run from the repo folder)")
+    try:
+        sys.path.insert(0, ".")
+        from pipeline import travel_time as tt
+    except Exception as e:
+        record("import travel_time", "WARN", f"run this from the repo root: {e}")
+        return
+    for road in ("motorway", "primary", "secondary", "residential", None):
+        night, nine, six = (tt.slowdown(road, h) for h in (2, 9, 18))
+        good = 1.0 <= night <= nine and nine < 3 and six < 3
+        record(f"slowdown {road}", "PASS" if good else "FAIL", f"2am x{night}, 9am x{nine}, 6pm x{six}")
+    for h in (-1, 0, 23, 24, 99, 8.5):
+        try:
+            tt.slowdown("primary", h)
+            record(f"hour {h}", "PASS")
+        except Exception as e:
+            record(f"hour {h}", "FAIL", e)
+    record("now_hour", "PASS" if 0 <= tt.now_hour() <= 23 else "FAIL", tt.now_hour())
 
 
 def finish():
@@ -272,11 +312,12 @@ def finish():
     sys.exit(1 if counts["FAIL"] else 0)
 
 
-
 if __name__ == "__main__":
     PLACES, META = [], {}
     part1_basics()
     part2_inputs()
     part3_sweep()
     part4_modes()
+    part5_load()
+    part6_hours()
     finish()
