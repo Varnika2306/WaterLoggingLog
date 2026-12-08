@@ -415,9 +415,10 @@ export default function RouteScreen(props: Props) {
             split && split.min_all_first - opt.min_split >= 2
               ? ` · saves ${Math.round(split.min_all_first - opt.min_split)}m vs jam`
               : "";
+          const range = opt.min_low && opt.min_high ? ` · usually ${opt.min_low}-${opt.min_high} min` : "";
           const floodNote = opt.fallback
-            ? `Low-risk practical route${timeSaved}`
-            : `Avoids ${usual?.crosses.length ?? 0} flood spot${(usual?.crosses.length ?? 0) > 1 ? "s" : ""}${timeSaved}`;
+            ? `Low-risk practical route${timeSaved}${range}`
+            : `Avoids ${usual?.crosses.length ?? 0} flood spot${(usual?.crosses.length ?? 0) > 1 ? "s" : ""}${timeSaved}${range}`;
           return {
             key: opt.label,
             idx,
@@ -438,7 +439,9 @@ export default function RouteScreen(props: Props) {
             min: usual.min,
             km: usual.km,
             fuelInr: usual.fuel_inr,
-            subtitle: "Clear of flagged flood hotspots",
+            subtitle: `Clear of flagged flood hotspots${
+              usual.min_low && usual.min_high ? ` · usually ${usual.min_low}-${usual.min_high} min` : ""
+            }`,
             badge: "Your preferred route",
             latlon: usual.latlon,
           },

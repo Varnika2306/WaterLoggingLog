@@ -770,7 +770,7 @@ function splitHtml(route) {
     return `<div class="opt ${pct < 3 ? "unused" : ""}">
       <span class="opt-tag" style="background:var(${OPTION_COLOR[i]})">${o.label}</span>
       <div class="opt-main">
-        <div class="opt-line"><b>${Math.round(o.min_split)} min</b><span>${o.km} km · ${o.min} min when empty</span><em>${pct}%</em></div>
+        <div class="opt-line"><b>${Math.round(o.min_split)} min</b><span>${o.km} km · ${Math.round(o.min_free ?? o.min)} min when empty</span><em>${pct}%</em></div>
         <div class="opt-bar"><i style="width:${pct}%;background:var(${OPTION_COLOR[i]})"></i></div>
         ${risk}
       </div>

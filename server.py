@@ -435,7 +435,10 @@ def assess(q: Query):
         return None if r is None else {
             "latlon": r["latlon"],
             "km": round(r["km"], 1),
-            "min": round(r["min"]),
+            "min": round(r["min"]),  # typical traffic for this hour (pipeline/travel_time.py)
+            "min_free": round(r["min_free"], 1),
+            "min_low": round(r["min_low"]),
+            "min_high": max(round(r["min_high"]), round(r["min_low"]) + 1),
             "fuel_l": r.get("fuel_l"),
             "fuel_inr": r.get("fuel_inr"),
             "crosses": r["crosses"],
@@ -447,10 +450,13 @@ def assess(q: Query):
     if res["options"]:
         demand = q.demand
         shares, minutes, all_first = traffic.split(router.g, [o["edges"] for o in res["options"]], demand)
-        options = [route_json(o) | {"label": "ABC"[i], "share": round(float(sh), 3), "min_split": round(float(m), 1)}
+        # traffic.split works on free-flow times: scale each route by its own typical/free ratio
+        def typical(o, m):
+            return float(m) * (o["min"] / o["min_free"] if o["min_free"] > 0 else 1.0)
+        options = [route_json(o) | {"label": "ABC"[i], "share": round(float(sh), 3), "min_split": round(typical(o, m), 1)}
                    for i, (o, sh, m) in enumerate(zip(res["options"], shares, minutes))]
         used = [o for o in options if o["share"] >= 0.03]
-        split = {"demand": demand, "min_all_first": round(float(all_first), 1),
+        split = {"demand": demand, "min_all_first": round(typical(res["options"][0], all_first), 1),
                  "min_split": round(max(o["min_split"] for o in used), 1), "routes_used": len(used)}
 
     zones = json.loads(res["zones"].to_crs("EPSG:4326").to_json()) if res["zones"] is not None else None

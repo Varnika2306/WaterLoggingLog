@@ -20,6 +20,7 @@ from shapely.ops import transform as shp_transform
 
 import config
 from pipeline import osm
+from pipeline import travel_time
 
 RED_RADIUS_M = 180
 AMBER_RADIUS_M = 140
@@ -142,16 +143,22 @@ class Router:
             crosses = [f"{z.name} ({z.status})" for z in zones.itertuples() if line.intersects(z.geometry)]
         crosses += [f"Flood-prone streets, {w} ({s})" for w, s in street_hits.items()]
         km = length / 1000
-        minutes = time / 60
+        edges = self._edges(path)
+        # `time` is free-flow (posted speeds). Report typical-traffic time for the hour of day, so
+        # every route time shown to users is realistic. Free-flow stays available as min_free.
+        free, minutes, low, high = travel_time.typical_minutes(self.g, edges, travel_time.now_hour())
         fuel_l = km * FUEL_L_PER_KM
         return {
             "latlon": [(lat, lon) for lon, lat in coords],
             "km": km,
             "min": minutes,
+            "min_free": free,
+            "min_low": low,
+            "min_high": high,
             "fuel_l": round(fuel_l, 2),
             "fuel_inr": round(fuel_l * FUEL_INR_PER_L),
             "crosses": crosses,
-            "edges": self._edges(path),
+            "edges": edges,
         }
 
     def _edges(self, path):
@@ -216,7 +223,7 @@ class Router:
         usual = self._path(s, t)
         usual_desc = self._describe(usual, zones, street) if usual else None
         u_km = usual_desc["km"] if usual_desc else None
-        u_min = usual_desc["min"] if usual_desc else None
+        u_min = usual_desc["min_free"] if usual_desc else None  # caps compare free-flow with free-flow
 
         blocked, slow = self._affected(zones)
         if street:

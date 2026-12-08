@@ -72,7 +72,10 @@ export interface AssessQuery {
 export interface RoutePath {
   latlon: [number, number][];
   km: number;
-  min: number;
+  min: number; // typical traffic for the hour of day
+  min_free?: number;
+  min_low?: number;
+  min_high?: number;
   fuel_l?: number;
   fuel_inr?: number;
   crosses: string[];
