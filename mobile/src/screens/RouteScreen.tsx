@@ -10,6 +10,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   Switch,
   Text,
   TextInput,
@@ -57,6 +58,9 @@ interface Props {
   onOpenAlerts: () => void;
   onOpenSettings: () => void;
 }
+
+const WIDE_BREAKPOINT = 900;
+const DOCK_WIDTH = 390;
 
 const BENGALURU_REGION: MapRegion = {
   latitude: 12.95,
@@ -113,6 +117,10 @@ function remainingRouteKm(
 
 export default function RouteScreen(props: Props) {
   const { theme, places, recentPlaces, assess, loading, error } = props;
+  // Wide browser windows (desktop): dock the Directions card top-left like Apple Maps on a Mac.
+  const { width: winWidth } = useWindowDimensions();
+  const isWide = Platform.OS === "web" && winWidth >= WIDE_BREAKPOINT;
+  const anchorStyle = isWide ? styles.sheetAnchorWide : styles.sheetAnchor;
   const mapRef = useRef<MapCanvasHandle>(null);
   const currentRegionRef = useRef<MapRegion>(BENGALURU_REGION);
 
@@ -285,7 +293,12 @@ export default function RouteScreen(props: Props) {
   }, [query, pickerFor, props.baseUrl]);
 
   const fitRouteOnMap = (coords: [number, number][], bottomPad: number) => {
-    mapRef.current?.fitToCoordinates(coords, { top: 96, right: 44, bottom: bottomPad, left: 44 });
+    mapRef.current?.fitToCoordinates(
+      coords,
+      isWide
+        ? { top: 96, right: 80, bottom: 60, left: DOCK_WIDTH + 60 }
+        : { top: 96, right: 44, bottom: bottomPad, left: 44 }
+    );
   };
 
   const focusCameraOnPoint = (lat: number, lon: number, heading = 0) => {
@@ -721,7 +734,7 @@ export default function RouteScreen(props: Props) {
           accessibilityLabel="Flood weather summary and alerts"
           hitSlop={6}
           onPress={props.onOpenAlerts}
-          style={styles.topLeftAnchor}
+          style={[styles.topLeftAnchor, isWide && { left: DOCK_WIDTH + 32 }]}
         >
           <GlassSurface theme={theme} style={styles.weatherPill}>
             <View style={styles.weatherTop}>
@@ -831,7 +844,7 @@ export default function RouteScreen(props: Props) {
 
       {/* Pin-Drop Confirmation Glass Sheet */}
       {pinTarget && (
-        <View style={styles.sheetAnchor}>
+        <View style={anchorStyle}>
           <GlassSurface theme={theme} style={styles.sheet}>
             <View style={styles.grabHandle} />
             <View style={styles.pinBarTop}>
@@ -897,7 +910,7 @@ export default function RouteScreen(props: Props) {
 
       {/* Active Navigation Mini-Bar (Apple HIG: ≥44pt touch targets, single prominent End CTA, Re-center when panned) */}
       {!pinTarget && activeGo && activeCard && (
-        <View style={styles.sheetAnchor}>
+        <View style={anchorStyle}>
           {!followUser && livePos && (
             <Pressable
               accessibilityRole="button"
@@ -955,7 +968,7 @@ export default function RouteScreen(props: Props) {
 
       {/* Main Unified Frosted-Glass Directions Sheet (Apple Maps style, 1:1 swipeable) */}
       {!pinTarget && !activeGo && (
-        <View style={styles.sheetAnchor}>
+        <View style={anchorStyle}>
           <GlassSurface theme={theme} intensity={90} style={styles.sheet}>
             {/* Drag Handle + Header Row respond to vertical swipe down/up */}
             <View {...sheetPan.panHandlers}>
@@ -1184,7 +1197,7 @@ export default function RouteScreen(props: Props) {
                             {rc.km} km{rc.fuelInr ? ` · ₹${rc.fuelInr} fuel` : ""}
                             {rc.badge ? ` · ${rc.badge}` : ""}
                           </Text>
-                          <Text numberOfLines={1} style={[styles.routeCardNote, { color: theme.muted }]}>
+                          <Text numberOfLines={2} style={[styles.routeCardNote, { color: theme.muted }]}>
                             {rc.subtitle}
                           </Text>
                         </View>
@@ -1413,6 +1426,7 @@ const styles = StyleSheet.create({
   hairline: { height: StyleSheet.hairlineWidth },
 
   sheetAnchor: { position: "absolute", left: 10, right: 10, bottom: 10 },
+  sheetAnchorWide: { position: "absolute", left: 16, top: 16, width: DOCK_WIDTH, maxHeight: "92%" as any },
   sheet: { borderRadius: 26, paddingHorizontal: 16, paddingBottom: 14, paddingTop: 6, gap: 10 },
   sheetBody: { gap: 10 },
   grabArea: { alignItems: "center", paddingTop: 6, paddingBottom: 10 },
