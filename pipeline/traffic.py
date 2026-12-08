@@ -52,8 +52,9 @@ def capacity(d):
     return flow * _lanes(d, kind)
 
 
-def split(g, routes, demand):
+def split(g, routes, demand, edge_t0=None):
     """routes: list of edge lists [(u, v, key), ...]; demand: drivers per hour making this trip.
+    edge_t0: optional dict {edge: baseline_seconds} (e.g. time-of-day + weather edge seconds).
     Returns shares (sum 1), each route's minutes at the split, and the minutes if everyone took route 0."""
     edges = sorted({e for r in routes for e in r})
     idx = {e: i for i, e in enumerate(edges)}
@@ -61,7 +62,10 @@ def split(g, routes, demand):
     for i, r in enumerate(routes):
         for e in r:
             inc[i, idx[e]] = 1
-    t0 = np.array([g.edges[e]["travel_time"] for e in edges])
+    if edge_t0 is not None:
+        t0 = np.array([edge_t0.get(e, g.edges[e]["travel_time"]) for e in edges])
+    else:
+        t0 = np.array([g.edges[e]["travel_time"] for e in edges])
     cap = np.array([capacity(g.edges[e]) for e in edges])
     # Segments every option uses (around the start and end points) carry the same load whatever the
     # split, and real trips start across a neighbourhood, not at one point: they stay at free-flow.

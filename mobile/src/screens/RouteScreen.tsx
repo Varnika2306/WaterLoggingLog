@@ -85,6 +85,37 @@ function midpoint(latlon: [number, number][]): { latitude: number; longitude: nu
   return { latitude: pt[0], longitude: pt[1] };
 }
 
+/**
+ * Remaining distance (km) along the route polyline from the user's live GPS
+ * position to the destination. Returns null if the user is > 0.5 km away from
+ * the route (e.g. previewing a remote route) so the UI keeps the full route ETA.
+ */
+function remainingRouteKm(
+  latlon: [number, number][],
+  pos: { latitude: number; longitude: number },
+): number | null {
+  if (!latlon || latlon.length < 2) return null;
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < latlon.length; i++) {
+    const d = haversineKm(pos.latitude, pos.longitude, latlon[i][0], latlon[i][1]);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  if (bestDist > 0.5) return null;
+  const lastIdx = latlon.length - 1;
+  if (bestIdx >= lastIdx) {
+    return haversineKm(pos.latitude, pos.longitude, latlon[lastIdx][0], latlon[lastIdx][1]);
+  }
+  let rem = haversineKm(pos.latitude, pos.longitude, latlon[bestIdx + 1][0], latlon[bestIdx + 1][1]);
+  for (let i = bestIdx + 1; i < lastIdx; i++) {
+    rem += haversineKm(latlon[i][0], latlon[i][1], latlon[i + 1][0], latlon[i + 1][1]);
+  }
+  return rem;
+}
+
 export default function RouteScreen(props: Props) {
   const { theme, places, recentPlaces, assess, loading, error } = props;
   const mapRef = useRef<MapView>(null);
@@ -432,20 +463,26 @@ export default function RouteScreen(props: Props) {
           };
         })
       : usual
-      ? [
-          {
-            key: "usual",
-            idx: 0,
-            min: usual.min,
-            km: usual.km,
-            fuelInr: usual.fuel_inr,
-            subtitle: `Clear of flagged flood hotspots${
-              usual.min_low && usual.min_high ? ` · usually ${usual.min_low}-${usual.min_high} min` : ""
-            }`,
-            badge: "Your preferred route",
-            latlon: usual.latlon,
-          },
-        ]
+      ? (() => {
+          const clearOpt = options[0];
+          const clearMin = Math.round(clearOpt?.min_split || usual.min);
+          const minLow = clearOpt?.min_low ?? usual.min_low;
+          const minHigh = clearOpt?.min_high ?? usual.min_high;
+          return [
+            {
+              key: "usual",
+              idx: 0,
+              min: clearMin,
+              km: usual.km,
+              fuelInr: usual.fuel_inr,
+              subtitle: `Clear of flagged flood hotspots${
+                minLow && minHigh ? ` · usually ${minLow}-${minHigh} min` : ""
+              }`,
+              badge: "Your preferred route",
+              latlon: usual.latlon,
+            },
+          ];
+        })()
       : [];
 
   const activeCard = routeCards[selectedIdx] ?? routeCards[0] ?? null;
@@ -941,18 +978,29 @@ export default function RouteScreen(props: Props) {
             </Pressable>
           )}
           <GlassSurface theme={theme} style={styles.goBar}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.goMin, { color: theme.text }]}>{activeCard.min} min</Text>
-              <Text numberOfLines={1} style={[styles.goMeta, { color: theme.muted }]}>
-                {livePos && props.destPlace.lat !== undefined && props.destPlace.lon !== undefined
-                  ? `${haversineKm(livePos.latitude, livePos.longitude, props.destPlace.lat, props.destPlace.lon).toFixed(1)} km left`
-                  : `${activeCard.km} km`}
-                {activeCard.fuelInr ? ` · ~₹${activeCard.fuelInr} fuel` : ""}
-              </Text>
-              <Text numberOfLines={1} style={[styles.goSub, { color: theme.muted }]}>
-                {activeCard.subtitle}
-              </Text>
-            </View>
+            {(() => {
+              const remKm = livePos ? remainingRouteKm(activeCard.latlon, livePos) : null;
+              const hasLiveProgress = remKm !== null && activeCard.km > 0;
+              const liveMin = hasLiveProgress
+                ? remKm < 0.08
+                  ? 0
+                  : Math.max(1, Math.round(activeCard.min * Math.min(1, remKm / activeCard.km)))
+                : activeCard.min;
+              return (
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.goMin, { color: theme.text }]}>
+                    {hasLiveProgress && liveMin === 0 ? "Arrived" : `${liveMin} min`}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.goMeta, { color: theme.muted }]}>
+                    {hasLiveProgress ? `${remKm.toFixed(1)} km left` : `${activeCard.km} km`}
+                    {activeCard.fuelInr ? ` · ~₹${activeCard.fuelInr} fuel` : ""}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.goSub, { color: theme.muted }]}>
+                    {activeCard.subtitle}
+                  </Text>
+                </View>
+              );
+            })()}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="End trip navigation"
