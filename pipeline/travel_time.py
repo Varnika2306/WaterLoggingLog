@@ -22,6 +22,12 @@ DEFAULT_SLOWDOWN = (1.05, 1.45, 1.70)
 RANGE_LOW, RANGE_HIGH = 0.85, 1.25   # shown range around the typical time
 
 
+def now_hour():
+    """Current hour in Bengaluru (Asia/Kolkata), whatever the server's own timezone is."""
+    from datetime import datetime, timedelta, timezone
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).hour
+
+
 def period(hour):
     """0 = night (22-6), 1 = midday, 2 = peak (8-11 and 17-21). Hour is 0-23 local time."""
     h = int(hour) % 24
