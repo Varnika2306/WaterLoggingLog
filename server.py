@@ -31,7 +31,11 @@ from pipeline.routing import PLACES, Router
 sys.path.append(str(config.ROOT / "combined_models"))
 import live_features  # noqa: E402  same feature code as combined_models/live_model.py
 
-WEB = config.ROOT / "web"
+LEGACY_WEB = config.ROOT / "web"
+# The unified Expo web build (cd mobile && npx expo export -p web). Used when it exists;
+# otherwise the old web/ page is served so nothing breaks before the first build.
+UNIFIED_WEB = config.ROOT / "mobile" / "dist"
+WEB = UNIFIED_WEB if (UNIFIED_WEB / "index.html").exists() else LEGACY_WEB
 OUTLOOK_DAYS = (1, 2, 3)
 FORECAST_TTL_S = 1800
 
