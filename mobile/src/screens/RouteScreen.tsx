@@ -22,13 +22,20 @@ import GlassSurface from "../components/GlassSurface";
 import MapCanvas from "../components/MapCanvas";
 import type { MapCanvasHandle, MapCircle, MapLine, MapMarker, MapRegion } from "../components/MapCanvas.types";
 import { fetchGeocode, fetchReverseGeocode, haversineKm } from "../api";
-import { AssessMode, AssessResponse, GeoResult, Place, RouteOption, SelectedPlace } from "../types";
+import { AssessMode, AssessResponse, CulvertOption, GeoResult, Place, RouteOption, SelectedPlace } from "../types";
 import { ThemePalette } from "../theme";
 
 interface Props {
   theme: ThemePalette;
   baseUrl: string;
   places: Place[];
+  culverts: CulvertOption[];
+  culvert: string | null;
+  onChangeCulvert: (id: string | null) => void;
+  blockage: number;
+  onChangeBlockage: (v: number) => void;
+  culvertBlockage: number;
+  onChangeCulvertBlockage: (v: number) => void;
   recentPlaces: GeoResult[];
   assess: AssessResponse | null;
   loading: boolean;
@@ -115,6 +122,46 @@ function remainingRouteKm(
   return rem;
 }
 
+function Stepper({
+  theme,
+  label,
+  value,
+  onChange,
+}: {
+  theme: ThemePalette;
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+}) {
+  const step = (d: number) => onChange(Math.round(Math.min(1, Math.max(0, value + d)) * 100) / 100);
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+      <Text style={{ color: theme.text, fontSize: 13, fontWeight: "500" }}>{label}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Lower ${label}`}
+          onPress={() => step(-0.1)}
+          style={{ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: theme.surface }}
+        >
+          <Ionicons name="remove" size={16} color={theme.text} />
+        </Pressable>
+        <Text style={{ color: theme.text, fontSize: 14, fontWeight: "700", minWidth: 40, textAlign: "center" }}>
+          {Math.round(value * 100)}%
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Raise ${label}`}
+          onPress={() => step(0.1)}
+          style={{ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: theme.surface }}
+        >
+          <Ionicons name="add" size={16} color={theme.text} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export default function RouteScreen(props: Props) {
   const { theme, places, recentPlaces, assess, loading, error } = props;
   // Wide browser windows (desktop): dock the Directions card top-left like Apple Maps on a Mac.
@@ -134,6 +181,7 @@ export default function RouteScreen(props: Props) {
   const [reduceTransparency, setReduceTransparency] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   // Desktop-only engineering layers (browser build)
+  const [drainsOpen, setDrainsOpen] = useState(false);
   const [showDrains, setShowDrains] = useState(false);
   const [showWards, setShowWards] = useState(false);
 
@@ -1171,6 +1219,18 @@ export default function RouteScreen(props: Props) {
                     <Ionicons name="chevron-down" size={13} color={theme.muted} />
                   </Pressable>
 
+                  {props.mode === "scenario" && (
+                    <Pressable
+                      onPress={() => setDrainsOpen((v) => !v)}
+                      style={[styles.filterPill, { backgroundColor: drainsOpen ? theme.accentSoft : theme.insetBg }]}
+                    >
+                      <Text style={[styles.filterPillTxt, { color: drainsOpen ? theme.accent : theme.text }]}>
+                        Drains &amp; Culverts{props.culvert ? " (1)" : ""}
+                      </Text>
+                      <Ionicons name={drainsOpen ? "chevron-up" : "chevron-down"} size={13} color={theme.muted} />
+                    </Pressable>
+                  )}
+
                   <Pressable
                     onPress={props.onOpenAlerts}
                     style={[styles.filterPill, { backgroundColor: theme.insetBg }]}
@@ -1181,6 +1241,58 @@ export default function RouteScreen(props: Props) {
                     <Ionicons name="chevron-forward" size={13} color={theme.muted} />
                   </Pressable>
                 </ScrollView>
+
+                {/* Scenario only: drain blockage, culvert what-if and the BBMP "Clear first" list */}
+                {props.mode === "scenario" && drainsOpen && (
+                  <View style={[styles.insetCard, { backgroundColor: theme.insetBg, padding: 12, gap: 10 }]}>
+                    <Stepper
+                      theme={theme}
+                      label="Typical drain blockage"
+                      value={props.blockage}
+                      onChange={props.onChangeBlockage}
+                    />
+                    <Text style={[styles.layerTxt, { color: theme.text }]}>Block one culvert (what-if)</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                      {[{ id: "", label: "None" }, ...props.culverts].map((c) => {
+                        const on = (props.culvert ?? "") === c.id;
+                        return (
+                          <Pressable
+                            key={c.id || "none"}
+                            onPress={() => props.onChangeCulvert(c.id || null)}
+                            style={[styles.filterPill, { backgroundColor: on ? theme.accent : theme.surface }]}
+                          >
+                            <Text style={[styles.filterPillTxt, { color: on ? "#fff" : theme.text }]}>{c.label}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                    {props.culvert ? (
+                      <Stepper
+                        theme={theme}
+                        label="Culvert blockage"
+                        value={props.culvertBlockage}
+                        onChange={props.onChangeCulvertBlockage}
+                      />
+                    ) : null}
+                    <Text style={[styles.layerTxt, { color: theme.text }]}>Clear first (BBMP maintenance)</Text>
+                    {(assess?.clear_first ?? []).length === 0 ? (
+                      <Text style={[styles.routeCardNote, { color: theme.muted }]}>
+                        No blockage is limiting any hotspot right now. Raise the typical blockage to see where clearing helps.
+                      </Text>
+                    ) : (
+                      (assess?.clear_first ?? []).map((c, i) => (
+                        <View key={`${c.label}-${i}`} style={{ gap: 2 }}>
+                          <Text style={[styles.layerTxt, { color: theme.text }]}>
+                            {i + 1}. {c.label}  +{c.threshold_gain_mm_h} mm/h
+                          </Text>
+                          <Text style={[styles.routeCardNote, { color: theme.muted }]}>
+                            Helps {c.hotspots_helped} · drains {c.upstream_km2} km²
+                          </Text>
+                        </View>
+                      ))
+                    )}
+                  </View>
+                )}
 
                 {error && (
                   <Pressable
