@@ -139,6 +139,82 @@ def part1_basics():
         record("default route sane", "PASS", f"{body['route']['usual']['km']} km, {body['route']['usual']['min']} min")
 
 
+def part2_inputs():
+    section("2. Odd inputs (should be refused politely, never a 500)")
+    ok = (400, 422)
+    for name, body in [
+        ("same place by name", {"origin": "HSR Layout", "dest": "HSR Layout"}),
+        ("same coords", {"origin_coords": [12.93, 77.6], "dest_coords": [12.93, 77.6]}),
+        ("coords 1 metre apart", {"origin_coords": [12.93, 77.6], "dest_coords": [12.930005, 77.600005]}),
+        ("origin in Mumbai", {"origin_coords": [19.07, 72.87], "dest": "Marathahalli"}),
+        ("dest in Chennai", {"dest_coords": [13.08, 80.27]}),
+        ("coords at 0,0", {"origin_coords": [0, 0]}),
+        ("coords swapped lat/lon", {"origin_coords": [77.6, 12.93]}),
+        ("huge coords", {"origin_coords": [1e308, -1e308]}),
+        ("unknown origin place", {"origin": "Atlantis"}),
+        ("unknown dest place", {"dest": ""}),
+        ("very long place name", {"origin": "x" * 5000}),
+        ("unicode place name", {"origin": "ಬೆಂಗಳೂರು 🌧"}),
+        ("coords as strings", {"origin_coords": ["a", "b"]}),
+        ("coords with 3 numbers", {"origin_coords": [12.9, 77.6, 1]}),
+        ("coords null items", {"origin_coords": [None, None]}),
+        ("unknown culvert", {"culvert": "nope"}),
+        ("bad mode", {"mode": "teleport"}),
+        ("demand -1", {"demand": -1}),
+        ("demand 10001", {"demand": 10001}),
+        ("rain -1", {"rain_today": -1}),
+        ("rain 301", {"rain_today": 301}),
+        ("blockage 2", {"blockage": 2}),
+        ("ml_day 4", {"ml_day": 4}),
+        ("replay without date", {"mode": "replay"}),
+        ("replay bad date", {"mode": "replay", "ml_date": "not-a-date"}),
+        ("replay date far past", {"mode": "replay", "ml_date": "1999-01-01"}),
+        ("replay date injection chars", {"mode": "replay", "ml_date": "2024-01-01'; --"}),
+    ]:
+        st, resp, secs = assess(body)
+        expect_status(name, st, ok, resp, secs)
+    for name, raw in [
+        ("empty body", b""),
+        ("not JSON", b"hello"),
+        ("JSON list", b"[1,2,3]"),
+        ("NaN coords", b'{"origin_coords":[NaN,NaN]}'),
+        ("deeply nested", b'{"a":' * 200 + b"1" + b"}" * 200),
+    ]:
+        st, resp, secs = assess(raw=raw)
+        expect_status(name, st, ok, resp, secs)
+    st, resp, secs = call("GET", "/api/assess")
+    expect_status("GET on a POST route", st, (405,), resp, secs)
+    for name, path in [
+        ("geocode empty", "/api/geocode?q="),
+        ("geocode 1 char", "/api/geocode?q=a"),
+        ("geocode limit 0", "/api/geocode?q=hsr&limit=0"),
+        ("geocode limit 999999", "/api/geocode?q=hsr&limit=999999"),
+        ("geocode missing q", "/api/geocode"),
+        ("geocode very long", "/api/geocode?q=" + "a" * 4000),
+        ("reverse outside city", "/api/reverse?lat=19.07&lon=72.87"),
+        ("reverse lat=abc", "/api/reverse?lat=abc&lon=1"),
+        ("reverse nan", "/api/reverse?lat=nan&lon=nan"),
+    ]:
+        st, resp, secs = call("GET", path)
+        expect_status(name, st, (200, 400, 422), resp, secs)
+
+    section("3. Extreme but valid inputs (must still give a sane route)")
+    for name, body in [
+        ("demand 0", {"demand": 0}),
+        ("demand 10000", {"demand": 10000}),
+        ("no rain", {"rain_today": 0, "rain_later": 0}),
+        ("rain 300 mm/h", {"rain_today": 300, "rain_later": 300}),
+        ("blockage 1.0", {"blockage": 1.0}),
+        ("blockage 0", {"blockage": 0}),
+        ("tiny trip (~100 m)", {"origin_coords": [12.9237, 77.4987], "dest_coords": [12.9246, 77.4987]}),
+        ("tiny trip (~11 m)", {"origin_coords": [12.9237, 77.4987], "dest_coords": [12.92371, 77.4987]}),
+    ]:
+        st, resp, secs = assess(body)
+        expect_status(name, st, (200, 400), resp, secs)
+        if st == 200:
+            route_checks(name, resp, secs)
+
+
 def finish():
     counts = {k: sum(r["level"] == k for r in RESULTS) for k in ("PASS", "WARN", "FAIL")}
     print(f"\nSUMMARY  PASS {counts['PASS']}  WARN {counts['WARN']}  FAIL {counts['FAIL']}")
@@ -152,4 +228,5 @@ def finish():
 if __name__ == "__main__":
     PLACES, META = [], {}
     part1_basics()
+    part2_inputs()
     finish()
