@@ -68,6 +68,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
   const hostRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const dataRef = useRef<L.LayerGroup | null>(null);
+  const overlayRef = useRef<L.LayerGroup | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
 
@@ -118,6 +119,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
     L.control.attribution({ position: "bottomright", prefix: false }).addTo(map);
+    overlayRef.current = L.layerGroup().addTo(map); // under routes and pins
     dataRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
@@ -148,8 +150,69 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
       map.remove();
       mapRef.current = null;
       dataRef.current = null;
+      overlayRef.current = null;
     };
   }, []);
+
+  // Desktop data layers: drain network and ward risk polygons.
+  const ov = props.overlays;
+  useEffect(() => {
+    const group = overlayRef.current;
+    if (!group || !ov) return;
+    let cancelled = false;
+    group.clearLayers();
+    const base = ov.baseUrl.replace(/\/+$/, "");
+    const headers = { "bypass-tunnel-reminder": "true" };
+    const get = async (path: string) => {
+      const r = await fetch(`${base}${path}`, { headers });
+      if (!r.ok) throw new Error(path);
+      return r.json();
+    };
+    (async () => {
+      try {
+        if (ov.wards) {
+          const url = ov.wardMode === "live" ? "/api/ml_live" : "/api/ml_replay?date=2025-05-19";
+          const [shapes, ml] = await Promise.all([get("/api/wards"), get(url)]);
+          const wardList = ov.wardMode === "live" ? ml.days?.[ov.mlDay]?.wards ?? [] : ml.wards ?? [];
+          const level: Record<string, string> = {};
+          for (const w of wardList) level[w.ward] = w.risk_level;
+          const color: Record<string, string> = { high: "#ff3b30", medium: "#ff9500", low: "#28cd41" };
+          if (cancelled) return;
+          L.geoJSON(shapes, {
+            style: (f) => {
+              const c = color[level[f?.properties?.ward]] ?? "#8e8e93";
+              return { color: c, weight: 1, fillColor: c, fillOpacity: 0.22 };
+            },
+            onEachFeature: (f, l) => {
+              const lv = level[f.properties?.ward];
+              l.bindTooltip(`${esc(String(f.properties?.ward))}${lv ? `: ${lv} risk` : ""}`, { sticky: true });
+            },
+          }).addTo(group);
+        }
+        if (ov.drains) {
+          const gj = await get("/api/drains");
+          if (cancelled) return;
+          L.geoJSON(gj, {
+            style: (f) => ({
+              color: "#007aff",
+              weight: 1 + Math.min(Number(f?.properties?.area_km2 || 0), 60) / 16,
+              opacity: 0.6,
+            }),
+            onEachFeature: (f, l) => {
+              const area = Number(f.properties?.area_km2 || 0).toFixed(1);
+              const culv = f.properties?.culverts ? `<br>Crosses: ${esc(String(f.properties.culverts))}` : "";
+              l.bindTooltip(`Upstream ${area} km&sup2;${culv}`, { sticky: true });
+            },
+          }).addTo(group);
+        }
+      } catch {
+        // Layer data is optional: if the server cannot supply it, the map still works.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ov?.baseUrl, ov?.drains, ov?.wards, ov?.wardMode, ov?.mlDay]);
 
   // Redraw circles, lines and markers whenever they change (small data sets).
   useEffect(() => {
