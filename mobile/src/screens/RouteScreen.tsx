@@ -552,7 +552,8 @@ export default function RouteScreen(props: Props) {
             fuelInr: opt.fuel_inr,
             share: opt.share,
             subtitle: floodNote,
-            badge: options.length > 1 ? `Route ${opt.label} · ${Math.round(opt.share * 100)}%` : "Safest route",
+            // Numbers, not letters: A and B already mean start and destination on the map.
+            badge: options.length > 1 ? `Route ${idx + 1} · ${Math.round(opt.share * 100)}%` : "Safest route",
             latlon: opt.latlon,
           };
         })
@@ -675,7 +676,7 @@ export default function RouteScreen(props: Props) {
         lon: pt.longitude,
         selected: isSel,
         label: `${rc.min} min`,
-        sub: hasDetour ? `Route ${rc.key}` : "Your route",
+        sub: hasDetour ? `Route ${rc.idx + 1}` : "Your route",
         onPress: () => setSelectedIdx(rc.idx),
       });
     }
