@@ -37,7 +37,12 @@ def drain_lines():
     return drain_graph.edges_geojson()
 
 
-model, router = load()
+try:
+    model, router = load()
+except Exception as e:  # a fresh clone without the pipeline outputs: say so instead of a traceback
+    st.error(f"Could not load the models ({e.__class__.__name__}: {e}). Run the pipeline first: "
+             "python run_stage1.py, run_stage2.py, run_terrain.py, run_network.py.")
+    st.stop()
 
 # ---------------- sidebar ----------------
 st.sidebar.header("Rain")
