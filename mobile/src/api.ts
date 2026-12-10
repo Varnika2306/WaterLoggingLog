@@ -45,7 +45,11 @@ function detectExpoHostUrl(): string {
 export const DEFAULT_BASE_URL = detectExpoHostUrl();
 
 function cleanUrl(base: string): string {
-  return base.trim().replace(/\/+$/, "");
+  const trimmed = base.trim().replace(/\/+$/, "");
+  // People type an address without the scheme ("192.168.1.10:8000"). fetch() then reads it as a path
+  // on the current site and the server answers "Not Found", which tells the user nothing. Assume http.
+  if (!trimmed || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return trimmed;
+  return `http://${trimmed}`;
 }
 
 async function requestJson<T>(url: string, init?: RequestInit, timeoutMs = 45000): Promise<T> {
