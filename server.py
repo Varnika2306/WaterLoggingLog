@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, field_validator
 from sklearn.metrics import roc_auc_score
 
 import config
+from pipeline import drain_graph
 from pipeline import rain as rainfeed
 from pipeline import traffic, travel_time
 from pipeline.risk import DrainModel, rule_baseline
@@ -345,7 +346,7 @@ def replay_dates():
 
 @app.get("/api/drains")
 def drains():
-    return json.loads((config.OUT_DIR / "drain_graph_edges.geojson").read_text())
+    return drain_graph.edges_geojson()
 
 
 def _resolve_point(name: str, coords: Optional[Tuple[float, float]], label: str) -> Tuple[float, float]:
