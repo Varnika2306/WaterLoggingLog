@@ -517,6 +517,13 @@ def assess(q: Query):
     }
 
 
+@app.get("/api/assess", include_in_schema=False)
+def assess_wrong_method():
+    """POST only. Without this the catch-all static mount answers 404, which reads like a missing
+    endpoint instead of the wrong method."""
+    raise HTTPException(405, "use POST /api/assess", headers={"Allow": "POST"})
+
+
 @app.get("/api/ml_live")
 def ml_live():
     """Live ML forecast: every ward's flood-complaint risk for today and the next 3 days."""
