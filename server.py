@@ -157,6 +157,9 @@ def geocode(q: str, limit: int = 8):
 @app.get("/api/reverse")
 def reverse_geocode(lat: float, lon: float):
     """Turn GPS [lat, lon] into a readable Bengaluru street/area name."""
+    # NaN/inf pass FastAPI's float parsing but cannot go back out as JSON, so they used to end in a 500.
+    if not (np.isfinite(lat) and np.isfinite(lon)):
+        raise HTTPException(400, "lat and lon must be real numbers")
     if not _in_bbox(lat, lon):
         return {"name": "Outside Bengaluru", "subtitle": f"{lat:.4f}, {lon:.4f}", "lat": lat, "lon": lon}
     try:
