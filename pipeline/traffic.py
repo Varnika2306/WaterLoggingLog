@@ -69,7 +69,9 @@ def split(g, routes, demand, edge_t0=None):
     cap = np.array([capacity(g.edges[e]) for e in edges])
     # Segments every option uses (around the start and end points) carry the same load whatever the
     # split, and real trips start across a neighbourhood, not at one point: they stay at free-flow.
-    congestible = inc.sum(axis=0) < len(routes)
+    # With a single route there is no split to protect, so the whole trip congests: otherwise the
+    # demand setting would do nothing whenever the router found only one safe route.
+    congestible = inc.sum(axis=0) < len(routes) if len(routes) > 1 else np.ones(len(edges), dtype=bool)
 
     def times(shares):
         flow = demand * shares @ inc
