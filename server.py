@@ -489,6 +489,9 @@ def assess(q: Query):
         for i, (o, sh, m) in enumerate(zip(res["options"], shares, minutes)):
             rj = route_json(o)
             m_val = round(float(m), 1)
+            # The card shows min_split, so keep min on the same number: min, min_low and min_high
+            # must agree, or an option can read "68 min · usually 57-79 min".
+            rj["min"] = round(m_val)
             rj["min_low"] = round(m_val * travel_time.RANGE_LOW)
             rj["min_high"] = max(round(m_val * travel_time.RANGE_HIGH), rj["min_low"] + 1)
             options.append(rj | {"label": "ABC"[i], "share": round(float(sh), 3), "min_split": m_val})
