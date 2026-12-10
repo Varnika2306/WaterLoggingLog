@@ -47,9 +47,12 @@ _forecast = {"at": 0.0, "data": None}
 _wards_geojson = None
 
 app = FastAPI(title="Bengaluru Waterlogging Early-Warning")
+# Permissive by default, so the Expo web build, a localtunnel URL and a phone on the same Wi-Fi all
+# work out of the box. A deployment narrows it with e.g. WL_CORS_ORIGINS="https://app.example.com".
+CORS_ORIGINS = [o.strip() for o in os.environ.get("WL_CORS_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
