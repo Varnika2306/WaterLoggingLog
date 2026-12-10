@@ -81,9 +81,14 @@ async function requestJson<T>(url: string, init?: RequestInit, timeoutMs = 45000
         `Timed out reaching ${url}. Check that server.py is running and Windows Firewall allows port 8000.`
       );
     }
-    if (String(err?.message || "").toLowerCase().includes("network request failed")) {
+    const msg = String(err?.message || "");
+    if (/failed to parse url|invalid url/i.test(msg)) {
+      throw new Error(`"${url}" is not a valid server address. Use the form http://<laptop-IP>:8000.`);
+    }
+    // React Native says "Network request failed", browsers say "Failed to fetch" or "Load failed".
+    if (/network request failed|failed to fetch|networkerror|load failed|fetch failed/i.test(msg)) {
       throw new Error(
-        `Network blocked for ${url}. Make sure phone & laptop are on the same Wi-Fi (or use an HTTPS tunnel URL in Settings).`
+        `Cannot reach ${url}. Check that server.py is running, that the address and port are right, and that phone & laptop are on the same Wi-Fi (or use an HTTPS tunnel URL in Settings).`
       );
     }
     throw err;
