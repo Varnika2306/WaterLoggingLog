@@ -13,6 +13,10 @@ const state = {
   ml_day: 0,
   ml_date: "2025-05-19",
   demand: 2500,
+  traffic_period: "current",
+  traffic_level: "typical",
+  max_routes: 3,
+  max_route_share: 0.8,
   rain_today: 30,
   rain_later: 0,
   later_day: 2,
@@ -131,6 +135,20 @@ bindRange("rain-later", "rain_later");
 bindRange("blockage", "blockage", 100);
 bindRange("culvert-block", "culvert_blockage", 100);
 bindRange("demand", "demand");
+["traffic-period", "traffic-level"].forEach((id) =>
+  $(id).addEventListener("change", (e) => {
+    state[id.replace("-", "_")] = e.target.value;
+    schedule(0);
+  }),
+);
+$("max-routes").addEventListener("change", (e) => {
+  state.max_routes = Number(e.target.value);
+  schedule(0);
+});
+$("max-route-share").addEventListener("change", (e) => {
+  state.max_route_share = Number(e.target.value);
+  schedule(0);
+});
 
 document.querySelectorAll(".segmented button").forEach((b) =>
   b.addEventListener("click", () => {
@@ -691,17 +709,18 @@ function renderRoutes(d) {
   const order = options.map((o, i) => i).sort((a, b) => options[a].share - options[b].share);
   for (const i of order) {
     const o = options[i];
-    const used = o.share >= 0.03;
-    const c = css(OPTION_COLOR[i]);
-    const w = used ? 4 + 6 * o.share : 3;
+    const assigned = Number(o.vehicles_per_hour || 0);
+    const used = assigned > 0;
+    const c = css(used ? TRAFFIC_COLOR[o.traffic_status || "green"] : "--muted");
+    const w = used ? 3 + 8 * o.share : 2.5;
     if (used) L.polyline(o.latlon, { color: "#fff", weight: w + 4, opacity: 0.85, lineCap: "round" }).addTo(layers.routes);
     L.polyline(o.latlon, { color: c, weight: w, opacity: used ? 1 : 0.55, dashArray: used ? null : "6 8", lineCap: "round" })
-      .bindTooltip(`Route ${i + 1} · ${Math.round(o.share * 100)}% of drivers · ${Math.round(o.min_split)} min`, { sticky: true })
+      .bindTooltip(`Route ${i + 1} · ${assigned.toLocaleString("en-IN")} vehicles/hour · ${used ? o.traffic_status : "no assignment"} · congestion index ${o.congestion_index || 0} · ${Math.round(o.min_split)} min`, { sticky: true })
       .addTo(layers.routes);
     const mid = o.latlon[Math.floor(o.latlon.length * (0.35 + 0.15 * i))];
     if (mid) {
-      L.marker(mid, { icon: L.divIcon({ className: "", iconSize: [20, 20], iconAnchor: [10, 10],
-        html: `<div class="route-label" style="background:${c}">${i + 1}</div>` }), interactive: false, zIndexOffset: 500 })
+      L.marker(mid, { icon: L.divIcon({ className: "", iconSize: [92, 24], iconAnchor: [46, 12],
+        html: `<div class="route-label" style="background:${c}"><b>${i + 1}</b><span>${assigned.toLocaleString("en-IN")}/h</span></div>` }), interactive: false, zIndexOffset: 500 })
         .addTo(layers.routes);
     }
   }
@@ -754,7 +773,7 @@ function routeCard(kind, r, extra = "") {
 
 // Route options, numbered 1 / 2 / 3 so they cannot be read as the A (start) and B (destination) pins:
 // colour per option, the share of drivers sent on it, minutes at that split.
-const OPTION_COLOR = ["--route-safe", "--route-b", "--route-c"];
+const TRAFFIC_COLOR = { green: "--green", amber: "--amber", red: "--red" };
 
 function splitHtml(route) {
   const { options, split } = route;
@@ -763,23 +782,33 @@ function splitHtml(route) {
   const head = many
     ? `<div class="split-head"><b>${Math.round(split.min_split)} min</b><span>for everyone, spread over ${split.routes_used} routes</span></div>
        <p class="split-sub">If all ${split.demand.toLocaleString("en-IN")} drivers took Route 1: ${Math.round(split.min_all_first)} min.</p>`
-    : `<div class="split-head"><b>${Math.round(split.min_split)} min</b><span>everyone fits on one route</span></div>
-       <p class="split-sub">${split.demand ? "Raise the number of drivers to see the traffic spread." : "Set how many drivers make this trip."}</p>`;
+    : `<div class="split-head"><b>${Math.round(split.min_split)} min</b><span>one route in use</span></div>
+       <p class="split-sub">${split.demand
+         ? route.options.length === 1
+           ? "Only one safe practical route is available, so all simulated demand uses it."
+           : split.max_route_share >= 1
+           ? "Route balancing is uncapped, so the model assigned all vehicles to the fastest route."
+           : "No second route received a vehicle under these demand and route conditions."
+         : "Set how many drivers make this trip."}</p>`;
   const rows = options.map((o, i) => {
     const pct = Math.round(o.share * 100);
+    const assigned = Number(o.vehicles_per_hour || 0);
+    const pctLabel = pct === 0 && assigned > 0 ? "<1%" : `${pct}%`;
+    const barPct = Math.max(pct, assigned > 0 ? 1 : 0);
+    const color = assigned > 0 ? (TRAFFIC_COLOR[o.traffic_status] || "--muted") : "--muted";
     const risk = o.crosses.length ? `<div class="crosses">${o.crosses.map(hotspotPill).join("")}</div>` : "";
-    return `<div class="opt ${pct < 3 ? "unused" : ""}">
-      <span class="opt-tag" style="background:var(${OPTION_COLOR[i]})">${i + 1}</span>
+    return `<div class="opt ${assigned === 0 ? "unused" : ""}">
+      <span class="opt-tag" style="background:var(${color})">${i + 1}</span>
       <div class="opt-main">
-        <div class="opt-line"><b>${Math.round(o.min_split)} min</b><span>${o.km} km · ${Math.round(o.min_free ?? o.min)} min when empty</span><em>${pct}%</em></div>
-        <div class="opt-bar"><i style="width:${pct}%;background:var(${OPTION_COLOR[i]})"></i></div>
+        <div class="opt-line"><b>${Math.round(o.min_split)} min</b><span>${o.km} km · ${Math.round(o.min_free ?? o.min)} min when empty</span><em>${pctLabel}</em></div>
+        <div class="vehicle-assignment" style="color:var(${color})">${assigned.toLocaleString("en-IN")} vehicles/hour · ${assigned ? `${o.traffic_status} · index ${o.congestion_index}` : "not assigned"}</div>
+        <div class="opt-bar"><i style="width:${barPct}%;background:var(${color})"></i></div>
         ${risk}
       </div>
     </div>`;
   }).join("");
   return `<section class="split-card">${head}${rows}
-    <p class="split-note">Shares are where no driver could arrive sooner by switching, with roads slowing as they fill
-      (BPR congestion, lanes from OpenStreetMap). Only these drivers are counted.</p></section>`;
+    <p class="split-note">Assignments use the BPR model and a ${Math.round(split.max_route_share * 100)}% max share per route when multiple safe routes exist. Color reflects the route's highest estimated segment load, based on v/c and selected severity. Counts are aggregate vehicles/hour, not individual vehicle tracking.</p></section>`;
 }
 
 function renderRouteTab(d) {

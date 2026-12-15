@@ -310,6 +310,10 @@ class Query(BaseModel):
     ml_day: int = Field(0, ge=0, le=3)                         # live ML: 0 = today .. 3 days ahead
     ml_date: Optional[str] = Field(None, max_length=10)        # replay: YYYY-MM-DD, Jan 2024 - Jun 2025
     demand: int = Field(2500, ge=0, le=10000)                  # drivers per hour making this trip
+    traffic_period: Literal["current", "off_peak", "morning_peak", "evening_peak"] = "current"
+    traffic_level: Literal["light", "typical", "heavy"] = "typical"
+    max_routes: int = Field(3, ge=1, le=3)
+    max_route_share: float = Field(0.8, ge=0.5, le=1.0)
     rain_today: float = Field(30, ge=0, le=300)                # mm/h
     rain_later: float = Field(0, ge=0, le=300)
     later_day: int = Field(2, ge=1, le=3)
@@ -433,12 +437,16 @@ def assess(q: Query):
 
     # For replay / future forecast days, evaluate at representative evening commute hour (18:00)
     # rather than whatever late-night clock the server happens to be running at.
-    eta_hour = 18 if (q.mode == "replay" or (q.mode == "live" and q.ml_day > 0)) else travel_time.now_hour()
+    period_hours = {"off_peak": 14, "morning_peak": 8, "evening_peak": 18}
+    default_hour = 18 if (q.mode == "replay" or (q.mode == "live" and q.ml_day > 0)) else travel_time.now_hour()
+    eta_hour = period_hours.get(q.traffic_period, default_hour)
     rain_avg = (
         float(np.mean(list(rain.values()))) if isinstance(rain, dict) and rain
         else (25.0 if q.mode == "replay" else float(rain or 0.0))
     )
-    res = router.route(origin_pt, dest_pt, a, street, hour=eta_hour, rain_mm_h=rain_avg)
+    res = router.route(
+        origin_pt, dest_pt, a, street, hour=eta_hour, rain_mm_h=rain_avg, max_options=q.max_routes
+    )
     if res["usual"] is None and not res["options"]:
         raise HTTPException(404, "no drivable route between these two points")
     if res["usual"] is not None and res["usual"]["km"] < 0.05:
@@ -490,9 +498,20 @@ def assess(q: Query):
             )
             for e in all_edges
         }
-        shares, minutes, all_first = traffic.split(router.g, [o["edges"] for o in res["options"]], demand, edge_t0=edge_t0)
+        congestion_scale = {"light": 0.5, "typical": 1.0, "heavy": 1.5}[q.traffic_level]
+        shares, minutes, all_first = traffic.split(
+            router.g, [o["edges"] for o in res["options"]], demand,
+            edge_t0=edge_t0, congestion_scale=congestion_scale,
+            max_route_share=q.max_route_share,
+        )
+        vehicle_counts = traffic.allocate_vehicles(demand, shares)
+        congestion_ratios = traffic.route_vc(
+            router.g, [o["edges"] for o in res["options"]], vehicle_counts
+        )
         options = []
-        for i, (o, sh, m) in enumerate(zip(res["options"], shares, minutes)):
+        for i, (o, m, vehicles, vc) in enumerate(
+            zip(res["options"], minutes, vehicle_counts, congestion_ratios)
+        ):
             rj = route_json(o)
             m_val = round(float(m), 1)
             # The card shows min_split, so keep min on the same number: min, min_low and min_high
@@ -500,16 +519,29 @@ def assess(q: Query):
             rj["min"] = round(m_val)
             rj["min_low"] = round(m_val * travel_time.RANGE_LOW)
             rj["min_high"] = max(round(m_val * travel_time.RANGE_HIGH), rj["min_low"] + 1)
-            options.append(rj | {"label": "ABC"[i], "share": round(float(sh), 3), "min_split": m_val})
-        used = [o for o in options if o["share"] >= 0.03]
+            options.append(rj | {
+                "label": "ABC"[i],
+                "share": round(vehicles / demand, 4) if demand else 0.0,
+                "vehicles_per_hour": int(vehicles),
+                "traffic_vc": round(float(vc), 3),
+                "congestion_index": round(float(vc) * congestion_scale, 3),
+                "traffic_status": traffic.congestion_status(float(vc) * congestion_scale),
+                "min_split": m_val,
+            })
+        used = [o for o in options if o["vehicles_per_hour"] > 0]
+        used_for_eta = used or options[:1]
         split = {"demand": demand, "min_all_first": round(float(all_first), 1),
-                 "min_split": round(max(o["min_split"] for o in used), 1), "routes_used": len(used)}
+                 "min_split": round(max(o["min_split"] for o in used_for_eta), 1), "routes_used": len(used),
+                 "traffic_period": q.traffic_period, "hour": eta_hour,
+                 "traffic_level": q.traffic_level, "max_routes": q.max_routes,
+                 "max_route_share": q.max_route_share}
 
     unsafe_options = [
         route_json(route)
         | {
             "label": f"unsafe-{index + 1}",
             "share": 0.0,
+            "vehicles_per_hour": 0,
             "min_split": round(float(route["min"]), 1),
         }
         for index, route in enumerate(res.get("unsafe_options", []))

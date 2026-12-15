@@ -169,6 +169,41 @@
           <span class="field-head">Drivers on this trip <output id="o-demand"></output></span>
           <input id="demand" type="range" min="0" max="5000" step="250" value="2500">
         </label>
+        <label class="field">
+          <span class="field-head">Traffic period</span>
+          <select id="traffic-period" aria-label="Traffic simulation period">
+            <option value="current">Current Bengaluru time</option>
+            <option value="off_peak">Off-peak</option>
+            <option value="morning_peak">Morning peak</option>
+            <option value="evening_peak">Evening peak</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-head">Road congestion</span>
+          <select id="traffic-level" aria-label="Simulated road congestion">
+            <option value="light">Light</option>
+            <option value="typical" selected>Typical</option>
+            <option value="heavy">Heavy</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-head">Maximum distinct dry routes</span>
+          <select id="max-routes" aria-label="Maximum alternate routes">
+            <option value="1">1 route</option>
+            <option value="2">2 routes</option>
+            <option value="3" selected>3 routes</option>
+          </select>
+          <p class="hint">More routes let the traffic model distribute drivers across alternatives.</p>
+        </label>
+        <label class="field">
+          <span class="field-head">Maximum demand assigned to one route</span>
+          <select id="max-route-share" aria-label="Maximum share of demand on one route">
+            <option value="0.5">50%</option>
+            <option value="0.7">70%</option>
+            <option value="0.8" selected>80%</option>
+            <option value="1">100% (uncapped)</option>
+          </select>
+        </label>
         <div id="route-body"></div>
       </div>
       <div id="tab-hotspots" class="tab" hidden></div>
@@ -183,7 +218,10 @@
     <span><i class="lg-dot green"></i>Clear</span>
     <span><i class="lg-dot watch"></i>Watch</span>
     <span><i class="lg-line usual"></i>Usual route</span>
-    <span><i class="lg-line safe"></i><i class="lg-line b"></i><i class="lg-line c"></i>Routes 1 · 2 · 3</span>
+    <span><i class="lg-dot green"></i>Flowing</span>
+    <span><i class="lg-dot amber"></i>Busy</span>
+    <span><i class="lg-dot red"></i>Congested</span>
+    <span><i class="lg-line traffic"></i>Thicker = more simulated vehicles</span>
   </div>
 
   <div id="toast" class="toast" role="status" hidden></div>

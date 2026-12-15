@@ -107,7 +107,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
             <Text style={[styles.bubbleMinutes, { color: bubble.textColor }]}>
               {bubble.minutes} min
             </Text>
-            {bubble.selected && <Text style={styles.bubbleLabel}>{bubble.label}</Text>}
+            <Text style={[styles.bubbleLabel, { color: bubble.textColor }]}>{bubble.label}</Text>
           </View>
         </Marker>
       ))}
@@ -163,7 +163,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   bubbleMinutes: { fontSize: 13, fontWeight: "700" },
-  bubbleLabel: { fontSize: 11, color: "rgba(255,255,255,0.92)", fontWeight: "500" },
+  bubbleLabel: { fontSize: 11, fontWeight: "500" },
   hotspotWrap: { alignItems: "center", paddingBottom: 2 },
   hotspotHead: {
     width: 22,

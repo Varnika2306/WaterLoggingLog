@@ -105,6 +105,40 @@ def test_safe_alternatives_avoid_amber_segments():
     assert all((2, 4, 0) not in option["edges"] for option in result["options"])
 
 
+def test_route_count_setting_limits_safe_alternatives():
+    coords = {
+        1: (77.50, 12.90),
+        2: (77.51, 12.90),
+        3: (77.51, 12.91),
+        4: (77.52, 12.90),
+    }
+    edges = [
+        (1, 2, 0, 1000.0, 60.0),
+        (2, 4, 0, 1000.0, 60.0),
+        (1, 3, 0, 1500.0, 100.0),
+        (3, 4, 0, 1500.0, 100.0),
+    ]
+    r = make_route_router(coords, edges)
+    result = r.route((12.90, 77.50), (12.90, 77.52), assessed=None, max_options=1)
+    assert result["options"]
+    assert len(result["options"]) == 1
+
+
+def test_time_of_day_changes_route_ranking():
+    g = nx.MultiDiGraph()
+    for node in range(1, 5):
+        g.add_node(node, x=77.50 + node * 0.001, y=12.90)
+    g.add_edge(1, 2, 0, highway="primary", length=500.0, travel_time=45.0)
+    g.add_edge(2, 4, 0, highway="primary", length=500.0, travel_time=45.0)
+    g.add_edge(1, 3, 0, highway="motorway", length=500.0, travel_time=55.0)
+    g.add_edge(3, 4, 0, highway="motorway", length=500.0, travel_time=55.0)
+    r = object.__new__(Router)
+    r.g = g
+
+    assert r._path(1, 4, hour=0) == [1, 2, 4]
+    assert r._path(1, 4, hour=18) == [1, 3, 4]
+
+
 def test_offers_safe_extended_detour_when_practical_cap_excludes_it():
     coords = {
         1: (77.50, 12.90),

@@ -23,6 +23,8 @@ import {
   MlLiveResponse,
   MlReplayResponse,
   SelectedPlace,
+  TrafficLevel,
+  TrafficPeriod,
 } from "./src/types";
 import RouteScreen from "./src/screens/RouteScreen";
 import AlertsScreen from "./src/screens/AlertsScreen";
@@ -46,6 +48,10 @@ function MainApp() {
   const [mlDay, setMlDay] = useState(0);
   const [rainToday, setRainToday] = useState(30);
   const [demand, setDemand] = useState(2500);
+  const [trafficPeriod, setTrafficPeriod] = useState<TrafficPeriod>("current");
+  const [trafficLevel, setTrafficLevel] = useState<TrafficLevel>("typical");
+  const [maxRoutes, setMaxRoutes] = useState(3);
+  const [maxRouteShare, setMaxRouteShare] = useState(0.8);
 
   const [originPlace, setOriginPlace] = useState<SelectedPlace>({
     name: "Koramangala (Forum)",
@@ -191,6 +197,10 @@ function MainApp() {
         ml_date: mode === "replay" ? "2025-05-19" : null,
         rain_today: rainToday,
         demand,
+        traffic_period: trafficPeriod,
+        traffic_level: trafficLevel,
+        max_routes: maxRoutes,
+        max_route_share: maxRouteShare,
         ...(mode === "scenario"
           ? { blockage, culvert, culvert_blockage: culvertBlockage }
           : {}),
@@ -214,7 +224,10 @@ function MainApp() {
     } finally {
       if (requestId === assessRequestId.current) setLoading(false);
     }
-  }, [baseUrl, mode, mlDay, rainToday, demand, originPlace, destPlace, blockage, culvert, culvertBlockage]);
+  }, [
+    baseUrl, mode, mlDay, rainToday, demand, trafficPeriod, trafficLevel, maxRoutes, maxRouteShare,
+    originPlace, destPlace, blockage, culvert, culvertBlockage,
+  ]);
 
   const handleNavigationLocation = useCallback(
     (location: { latitude: number; longitude: number }) => {
@@ -259,6 +272,14 @@ function MainApp() {
         onChangeRainToday={setRainToday}
         demand={demand}
         onChangeDemand={setDemand}
+        trafficPeriod={trafficPeriod}
+        onChangeTrafficPeriod={setTrafficPeriod}
+        trafficLevel={trafficLevel}
+        onChangeTrafficLevel={setTrafficLevel}
+        maxRoutes={maxRoutes}
+        onChangeMaxRoutes={setMaxRoutes}
+        maxRouteShare={maxRouteShare}
+        onChangeMaxRouteShare={setMaxRouteShare}
         originPlace={originPlace}
         destPlace={destPlace}
         gpsCoords={gpsCoords}
