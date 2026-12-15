@@ -41,6 +41,7 @@ export interface MapMarkerOverlay {
   id: string;
   coordinate: MapPoint;
   kind: "hotspot" | "endpoint" | "live";
+  endpointRole?: "start" | "destination";
   color: string;
   label: string;
   title: string;

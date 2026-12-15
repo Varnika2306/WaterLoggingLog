@@ -82,6 +82,8 @@ export interface RoutePath {
   fuel_inr?: number;
   crosses: string[];
   fallback?: boolean;
+  extended_detour?: boolean;
+  unsafe?: boolean;
 }
 
 export interface RouteOption extends RoutePath {
@@ -141,10 +143,13 @@ export interface AssessResponse {
   rule_alerts: number;
   route: {
     usual: RoutePath | null;
+    usual_crosses_waterlogging: boolean;
     safe: RoutePath | null;
     options: RouteOption[];
+    unsafe_options: RouteOption[];
     split: RouteSplit | null;
-    inside_red_zone: boolean;
+    inside_red_zone: { start: string | null; end: string | null };
+    inside_risk_zone: { start: string | null; end: string | null };
   };
   forecast: {
     factor: number;

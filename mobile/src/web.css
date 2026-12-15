@@ -34,7 +34,8 @@ body {
 }
 
 .hotspot-map-pin,
-.endpoint-map-pin {
+.start-map-marker,
+.destination-map-pin {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -52,10 +53,32 @@ body {
   font-size: 11px;
 }
 
-.endpoint-map-pin {
-  width: 30px;
-  height: 30px;
-  font-size: 13px;
+.start-map-marker {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+
+.start-map-marker span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.destination-map-pin {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+}
+
+.destination-map-pin span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff;
 }
 
 .live-map-pin {

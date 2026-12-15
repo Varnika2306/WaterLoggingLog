@@ -55,6 +55,18 @@ def test_range_brackets_typical():
     assert abs(low - typ * tt.RANGE_LOW) < 1e-9 and abs(high - typ * tt.RANGE_HIGH) < 1e-9
 
 
+def test_rain_slowdown_is_monotonic_and_capped():
+    g = synthetic()
+    edge = [(1, 2, 0)]
+    dry = tt.typical_minutes(g, edge, 9)[1]
+    light_rain = tt.typical_minutes(g, edge, 9, rain_mm_h=10)[1]
+    heavy_rain = tt.typical_minutes(g, edge, 9, rain_mm_h=50)[1]
+    extreme_rain = tt.typical_minutes(g, edge, 9, rain_mm_h=300)[1]
+
+    assert dry < light_rain < heavy_rain
+    assert extreme_rain == heavy_rain
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

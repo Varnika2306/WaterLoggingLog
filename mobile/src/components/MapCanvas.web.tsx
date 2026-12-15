@@ -235,18 +235,29 @@ function markerIcon(marker: MapCanvasProps["markers"][number]): L.DivIcon {
     const core = document.createElement("span");
     core.style.backgroundColor = marker.color;
     root.appendChild(core);
+  } else if (marker.kind === "endpoint") {
+    root.className =
+      marker.endpointRole === "start" ? "start-map-marker" : "destination-map-pin";
+    root.style.backgroundColor = marker.color;
+    root.appendChild(document.createElement("span"));
   } else {
-    root.className = marker.kind === "endpoint" ? "endpoint-map-pin" : "hotspot-map-pin";
+    root.className = "hotspot-map-pin";
     root.style.backgroundColor = marker.color;
     root.textContent = marker.label;
   }
-  const size: [number, number] =
-    marker.kind === "endpoint" ? [32, 40] : marker.kind === "live" ? [28, 28] : [24, 28];
+  const isStart = marker.kind === "endpoint" && marker.endpointRole === "start";
+  const size: [number, number] = isStart
+    ? [20, 20]
+    : marker.kind === "endpoint"
+    ? [32, 40]
+    : marker.kind === "live"
+    ? [28, 28]
+    : [24, 28];
   return L.divIcon({
     className: "map-pin-icon",
     html: root,
     iconSize: size,
-    iconAnchor: [size[0] / 2, size[1]],
+    iconAnchor: [size[0] / 2, isStart ? size[1] / 2 : size[1]],
   });
 }
 

@@ -1,14 +1,13 @@
 """Flood-aware routing on the OSM arterial road graph (OSMnx + NetworkX, offline, no API key).
 
-Red hotspots become no-go zones: every road segment touching one is removed. Amber hotspots
-become slow zones: travel time on those segments is multiplied by AMBER_PENALTY, so the route
-avoids them when a reasonable detour exists. Zone radius defaults to RED_RADIUS_M / AMBER_RADIUS_M
-and can be replaced per hotspot by the standing-water extent measured on the field visit.
+Red and amber hotspots are no-go zones for offered routes: every road segment touching either is
+removed from safe alternatives. The usual route is assessed internally for comparison, with amber
+segments assigned AMBER_PENALTY. Zone radius defaults to RED_RADIUS_M / AMBER_RADIUS_M and can be
+replaced per hotspot by the standing-water extent measured on the field visit.
 
 On ML days (live forecast with the ML model, or a replay day), pipeline/street_risk.py adds the Stage 1
-flood-prone streets: closed in High wards, slowed in Medium wards. A trip's first and last segments are
-never closed (only slowed), and when no dry route exists the least risky one is returned, red segments
-allowed but FALLBACK_RED_PENALTY times slower, flagged "fallback".
+flood-prone streets. Routes avoid all flagged red and amber segments; if no practical dry route exists,
+the router returns no safe alternative rather than sending travelers through risk.
 """
 import geopandas as gpd
 import networkx as nx
@@ -192,10 +191,14 @@ class Router:
         max_min = max(usual_min * MAX_DETOUR_MIN_RATIO, usual_min + MAX_DETOUR_MIN_SLACK)
         return km <= max_km and minutes <= max_min
 
-    def alternatives(self, s, t, blocked, slow, heavy=frozenset(), usual_km=None, usual_min=None):
+    def alternatives(
+        self, s, t, blocked, slow, heavy=frozenset(), usual_km=None, usual_min=None,
+        enforce_usual_cap=True,
+    ):
         """Up to MAX_OPTIONS practical safe routes that differ from each other, best first.
         Every kept route must satisfy BOTH distance and time detour caps relative to the usual
-        route and relative to the best safe route, preventing city-circumference loops."""
+        route and relative to the best safe route, preventing city-circumference loops. When
+        enforce_usual_cap is false, search for safe routes beyond the practical detour cap."""
         kept, extra = [], {}
         for _ in range(ALT_TRIES):
             path = self._path(s, t, blocked, slow, heavy, extra)
@@ -208,7 +211,8 @@ class Router:
             total = sum(length.values()) or 1.0
 
             within_usual = (
-                usual_km is None
+                not enforce_usual_cap
+                or usual_km is None
                 or usual_min is None
                 or self._within_detour_cap(km, minutes, usual_km, usual_min)
             )
@@ -227,66 +231,107 @@ class Router:
                 kept.append((path, minutes, km, set(edges)))
                 if len(kept) == MAX_OPTIONS:
                     break
-            elif not kept and not within_usual:
-                # Even the shortest hard-blocked detour exceeds the sanity cap -> bail to soft fallback
+            elif enforce_usual_cap and not kept and not within_usual:
+                # The shortest dry detour exceeds the sanity cap; do not relax the safety closures.
                 break
             for e in edges:
                 extra[e] = extra.get(e, 1.0) * ALT_PENALTY
         return [p for p, _, _, _ in kept]
 
     def route(self, origin, dest, assessed, street=None, hour=None, rain_mm_h=0.0):
-        """origin/dest: (lat, lon). Returns the usual route and practical flood-aware alternatives.
+        """origin/dest: (lat, lon). Returns the usual route and dry flood-aware alternatives.
         street: optional {"blocked", "slow", "edge_ward"} from pipeline.street_risk, added to the
-        hotspot zones (ML mode: flood-prone streets in High wards blocked, in Medium wards slowed)."""
+        hotspot zones (ML mode: flood-prone streets in High wards blocked, in Medium wards slowed).
+        If practical detour caps exclude all safe routes, retries without those caps."""
         s, t = self.nearest_node(*origin), self.nearest_node(*dest)
         zones = self.zones(assessed)
-        blocked, slow = self._affected(zones)
+        red_blocked, amber_slow = self._affected(zones)
         if street:
-            blocked = blocked | street["blocked"]
-            slow = (slow | street["slow"]) - blocked
-        # The trip has to leave its start and reach its end: those segments are slowed (and still flagged)
-        # rather than blocked, so a flood-prone spot at the gate does not make the destination unreachable.
-        ends = set(self.g.out_edges(s, keys=True)) | set(self.g.in_edges(t, keys=True))
-        slow = slow | (blocked & ends)
-        blocked = blocked - ends
+            red_blocked = red_blocked | street["blocked"]
+            amber_slow = (amber_slow | street["slow"]) - red_blocked
+        # Both red and amber zones are excluded from every offered alternative.
+        unsafe = red_blocked | amber_slow
+        slow = amber_slow
+        blocked = unsafe
 
         h = travel_time.now_hour() if hour is None else hour
         usual = self._path(s, t)
         usual_desc = (
-            self._describe(usual, zones, street, hour=h, rain_mm_h=rain_mm_h, slow=slow, blocked=blocked)
+            self._describe(usual, zones, street, hour=h, rain_mm_h=rain_mm_h, slow=slow, blocked=red_blocked)
             if usual else None
         )
         u_km = usual_desc["km"] if usual_desc else None
         u_min = usual_desc["min_free"] if usual_desc else None  # caps compare free-flow with free-flow
 
-        # Several practical safe routes within the distance/time detour cap (pipeline/traffic.py).
-        paths, fallback = self.alternatives(s, t, blocked, slow, usual_km=u_km, usual_min=u_min), False
-        if not paths and blocked and usual:
-            # Hard-blocking had no practical detour within the time/fuel guardrail:
-            # use soft graded penalties so the route minimizes flood exposure without looping around the city.
-            paths = self.alternatives(s, t, frozenset(), slow, heavy=blocked, usual_km=u_km, usual_min=u_min)
-            if not paths:
-                # Final safety net: return at most the single best soft-penalty route (never invent bloated B/C)
-                p0 = self._path(s, t, frozenset(), slow, heavy=blocked)
-                paths = [p0] if p0 else [usual]
-            fallback = True
-        ctx = (frozenset(), slow, blocked) if fallback else (blocked, slow, frozenset())
+        # Several practical routes avoiding every flagged waterlogging zone.
+        paths = self.alternatives(s, t, blocked, slow, usual_km=u_km, usual_min=u_min)
+        extended_detour = False
+        if not paths:
+            paths = self.alternatives(
+                s, t, blocked, slow, usual_km=u_km, usual_min=u_min, enforce_usual_cap=False
+            )
+            extended_detour = bool(paths)
+        ctx = (blocked, slow, frozenset())
         options = [
-            self._describe(p, zones, street, ctx, hour=h, rain_mm_h=rain_mm_h, slow=slow, blocked=blocked)
-            | {"fallback": fallback}
+            self._describe(p, zones, street, ctx, hour=h, rain_mm_h=rain_mm_h, slow=slow, blocked=red_blocked)
+            | {"fallback": False, "extended_detour": extended_detour}
             for p in paths
         ]
+        unsafe_options = []
+        if not options:
+            unsafe_ctx = (frozenset(), slow, red_blocked)
+            unsafe_paths = self.alternatives(
+                s,
+                t,
+                frozenset(),
+                slow,
+                red_blocked,
+                usual_km=u_km,
+                usual_min=u_min,
+                enforce_usual_cap=False,
+            )
+            for path in unsafe_paths:
+                description = self._describe(
+                    path,
+                    zones,
+                    street,
+                    unsafe_ctx,
+                    hour=h,
+                    rain_mm_h=rain_mm_h,
+                    slow=slow,
+                    blocked=red_blocked,
+                )
+                crosses_risk = any(
+                    "(red)" in crossing.lower() or "(amber)" in crossing.lower()
+                    for crossing in description["crosses"]
+                )
+                uses_risk_edge = any(edge in unsafe for edge in description["edges"])
+                if crosses_risk or uses_risk_edge:
+                    unsafe_options.append(description | {"unsafe": True})
+            if not unsafe_options and usual_desc:
+                crosses_risk = any(
+                    "(red)" in crossing.lower() or "(amber)" in crossing.lower()
+                    for crossing in usual_desc["crosses"]
+                )
+                uses_risk_edge = any(edge in unsafe for edge in usual_desc["edges"])
+                if crosses_risk or uses_risk_edge:
+                    unsafe_options.append(usual_desc | {"unsafe": True})
         return {
             "zones": zones,
             "usual": usual_desc,
             "safe": options[0] if options else None,
             "options": options,
+            "unsafe_options": unsafe_options,
             "blocked_segments": len(blocked),
             "slow_edges": slow,
             "blocked_edges": blocked,
             "eta_hour": h,
             "rain_mm_h": rain_mm_h,
             "inside_red_zone": {"start": self._red_zone_at(origin, zones), "end": self._red_zone_at(dest, zones)},
+            "inside_risk_zone": {
+                "start": self._risk_zone_at(origin, zones),
+                "end": self._risk_zone_at(dest, zones),
+            },
         }
 
     @staticmethod
@@ -297,3 +342,12 @@ class Router:
         pt = Point(*_to_utm(latlon[1], latlon[0]))
         hit = [z.name for z in zones.itertuples() if z.status == "red" and z.geometry.contains(pt)]
         return hit[0] if hit else None
+
+    @staticmethod
+    def _risk_zone_at(latlon, zones):
+        """Name and status of any hotspot waterlogging zone containing a trip endpoint."""
+        if zones is None:
+            return None
+        pt = Point(*_to_utm(latlon[1], latlon[0]))
+        hit = [z for z in zones.itertuples() if z.status in ("red", "amber") and z.geometry.contains(pt)]
+        return f"{hit[0].name} ({hit[0].status})" if hit else None

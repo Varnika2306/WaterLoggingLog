@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -59,6 +59,7 @@ interface Props {
   originPlace: SelectedPlace;
   destPlace: SelectedPlace;
   gpsCoords: [number, number] | null;
+  onNavigationLocation: (location: { latitude: number; longitude: number }) => void;
   onSelectOrigin: (p: SelectedPlace) => void;
   onSelectDest: (p: SelectedPlace) => void;
   onSwap: () => void;
@@ -177,8 +178,14 @@ export default function RouteScreen(props: Props) {
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [activeGo, setActiveGo] = useState(false);
+  const activeGoRef = useRef(false);
   const [followUser, setFollowUser] = useState(true);
   const [livePos, setLivePos] = useState<{ latitude: number; longitude: number; heading: number } | null>(null);
+  const lastReroutePosition = useRef<{ latitude: number; longitude: number } | null>(null);
+
+  useEffect(() => {
+    activeGoRef.current = activeGo;
+  }, [activeGo]);
   const [reduceMotion, setReduceMotion] = useState(() => {
     if (
       Platform.OS !== "web" ||
@@ -237,84 +244,124 @@ export default function RouteScreen(props: Props) {
   }, []);
 
   // Single 0..1 spring-driven animation for the directions sheet (1 = expanded, 0 = collapsed).
-  const sheetAnim = useRef(new Animated.Value(1)).current;
+  const [sheetAnim] = useState(() => new Animated.Value(1));
   const [bodyHeight, setBodyHeight] = useState(360);
-  const bodyHeightRef = useRef(360);
   const [isSheetAnimating, setIsSheetAnimating] = useState(false);
-  const isDraggingRef = useRef(false);
-  const dragStartValRef = useRef(1);
-  const sheetCollapsedRef = useRef(false);
-  const reduceMotionRef = useRef(false);
-  reduceMotionRef.current = reduceMotion;
+  const [sheetGesture] = useState(() => {
+    let measuredBodyHeight = 360;
+    let isDragging = false;
+    let dragStartValue = 1;
+    let isCollapsed = false;
+    let shouldReduceMotion = reduceMotion;
 
-  const animateSheetTo = (collapse: boolean, velocity = 0) => {
-    sheetCollapsedRef.current = collapse;
-    setSheetCollapsed(collapse);
-    const target = collapse ? 0 : 1;
-    if (reduceMotionRef.current) {
-      sheetAnim.setValue(target);
-      setIsSheetAnimating(false);
-      return;
-    }
-    setIsSheetAnimating(true);
-    Animated.spring(sheetAnim, {
-      toValue: target,
-      tension: 68,
-      friction: 12,
-      velocity,
-      useNativeDriver: false,
-    }).start(({ finished }) => {
-      if (finished) setIsSheetAnimating(false);
-    });
-  };
+    const animateTo = (collapse: boolean, velocity = 0) => {
+      isCollapsed = collapse;
+      setSheetCollapsed(collapse);
+      const target = collapse ? 0 : 1;
+      if (shouldReduceMotion) {
+        sheetAnim.setValue(target);
+        setIsSheetAnimating(false);
+        return;
+      }
+      setIsSheetAnimating(true);
+      Animated.spring(sheetAnim, {
+        toValue: target,
+        tension: 68,
+        friction: 12,
+        velocity,
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) setIsSheetAnimating(false);
+      });
+    };
 
-  const toggleCollapsed = (next?: boolean) => {
-    const targetCollapse = typeof next === "boolean" ? next : !sheetCollapsedRef.current;
-    animateSheetTo(targetCollapse);
-  };
-
-  const sheetPan = useRef(
-    PanResponder.create({
+    const panResponder = PanResponder.create({
       onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, g) =>
-        Math.abs(g.dy) > 5 && Math.abs(g.dy) > Math.abs(g.dx) * 1.25,
-      onMoveShouldSetPanResponderCapture: (_, g) =>
-        Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx) * 1.25,
+      onMoveShouldSetPanResponder: (_, gesture) =>
+        Math.abs(gesture.dy) > 5 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.25,
+      onMoveShouldSetPanResponderCapture: (_, gesture) =>
+        Math.abs(gesture.dy) > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.25,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
-        isDraggingRef.current = true;
+        isDragging = true;
         setIsSheetAnimating(true);
-        sheetAnim.stopAnimation((val) => {
-          dragStartValRef.current = typeof val === "number" ? val : sheetCollapsedRef.current ? 0 : 1;
+        sheetAnim.stopAnimation((value) => {
+          dragStartValue = typeof value === "number" ? value : isCollapsed ? 0 : 1;
         });
       },
-      onPanResponderMove: (_, g) => {
-        const span = Math.max(180, bodyHeightRef.current);
-        const next = Math.max(0, Math.min(1, dragStartValRef.current - g.dy / span));
+      onPanResponderMove: (_, gesture) => {
+        const span = Math.max(180, measuredBodyHeight);
+        const next = Math.max(0, Math.min(1, dragStartValue - gesture.dy / span));
         sheetAnim.setValue(next);
       },
-      onPanResponderRelease: (_, g) => {
-        isDraggingRef.current = false;
-        const span = Math.max(180, bodyHeightRef.current);
-        const currentVal = Math.max(0, Math.min(1, dragStartValRef.current - g.dy / span));
-        let collapse: boolean;
-        if (g.vy > 0.35) collapse = true;
-        else if (g.vy < -0.35) collapse = false;
-        else collapse = currentVal < 0.5;
-        animateSheetTo(collapse, -g.vy / 120);
+      onPanResponderRelease: (_, gesture) => {
+        isDragging = false;
+        const span = Math.max(180, measuredBodyHeight);
+        const currentValue = Math.max(0, Math.min(1, dragStartValue - gesture.dy / span));
+        const collapse =
+          gesture.vy > 0.35
+            ? true
+            : gesture.vy < -0.35
+            ? false
+            : currentValue < 0.5;
+        animateTo(collapse, -gesture.vy / 120);
       },
       onPanResponderTerminate: () => {
-        isDraggingRef.current = false;
-        animateSheetTo(sheetCollapsedRef.current);
+        isDragging = false;
+        animateTo(isCollapsed);
       },
-    })
-  ).current;
+    });
+
+    return {
+      panResponder,
+      toggleCollapsed: (next?: boolean) =>
+        animateTo(typeof next === "boolean" ? next : !isCollapsed),
+      setReduceMotion: (value: boolean) => {
+        shouldReduceMotion = value;
+      },
+      updateBodyHeight: (height: number) => {
+        if (!isDragging && !isCollapsed && height > 40 && Math.abs(height - measuredBodyHeight) > 2) {
+          measuredBodyHeight = height;
+          setBodyHeight(height);
+        }
+      },
+    };
+  });
+  const sheetPan = sheetGesture.panResponder;
+  const toggleCollapsed = sheetGesture.toggleCollapsed;
+  useEffect(() => {
+    sheetGesture.setReduceMotion(reduceMotion);
+  }, [reduceMotion, sheetGesture]);
 
   // Live address search state
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<GeoResult[]>([]);
   const [searchErr, setSearchErr] = useState<string | null>(null);
+  const openPicker = useCallback((target: "origin" | "dest") => {
+    setQuery("");
+    setSearchResults([]);
+    setSearchErr(null);
+    setSearching(false);
+    setPickerFor(target);
+  }, []);
+  const closePicker = useCallback(() => {
+    setPickerFor(null);
+    setQuery("");
+    setSearchResults([]);
+    setSearchErr(null);
+    setSearching(false);
+  }, []);
+  const handleSearchQueryChange = (nextQuery: string) => {
+    setQuery(nextQuery);
+    setSearchErr(null);
+    if (nextQuery.trim().length < 2) {
+      setSearchResults([]);
+      setSearching(false);
+    } else {
+      setSearching(true);
+    }
+  };
 
   // Pin-drop ("Choose on map") state
   const [pinTarget, setPinTarget] = useState<"origin" | "dest" | null>(null);
@@ -334,41 +381,48 @@ export default function RouteScreen(props: Props) {
       event.preventDefault();
       event.stopPropagation();
       if (pinTarget) setPinTarget(null);
-      else if (pickerFor) setPickerFor(null);
+      else if (pickerFor) closePicker();
       else setLayersOpen(false);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [layersOpen, pickerFor, pinTarget]);
+  }, [closePicker, layersOpen, pickerFor, pinTarget]);
 
   const usual = assess?.route?.usual ?? null;
   const safe = assess?.route?.safe ?? null;
   const options = assess?.route?.options ?? [];
+  const unsafeOptions = assess?.route?.unsafe_options ?? [];
+  const displayOptions = options.length > 0 ? options : unsafeOptions;
+  const showingUnsafeRoutes = options.length === 0 && unsafeOptions.length > 0;
+  const selectedRouteIdx = Math.min(selectedIdx, Math.max(0, displayOptions.length - 1));
   const split = assess?.route?.split ?? null;
+  const insideRiskZone = assess?.route?.inside_risk_zone;
   const hasDetour = Boolean(usual && safe && usual.crosses.length > 0);
-  const activeOption: RouteOption | null = options[selectedIdx] ?? options[0] ?? null;
+  const usualCrossesWaterlogging = Boolean(
+    assess?.route?.usual_crosses_waterlogging ||
+      usual?.crosses.some((crossing) => /\((red|amber)\)/i.test(crossing))
+  );
+  const activeOption: RouteOption | null = displayOptions[selectedRouteIdx] ?? null;
 
   useEffect(() => {
-    setSelectedIdx(0);
-  }, [props.originPlace.name, props.destPlace.name, props.mode, props.rainToday, props.mlDay]);
+    if (!activeGoRef.current) setSelectedIdx(0);
+  }, [
+    props.originPlace.name,
+    props.originPlace.lat,
+    props.originPlace.lon,
+    props.destPlace.name,
+    props.destPlace.lat,
+    props.destPlace.lon,
+    props.mode,
+    props.rainToday,
+    props.mlDay,
+  ]);
 
   useEffect(() => {
-    if (pickerFor === null) {
-      setQuery("");
-      setSearchResults([]);
-      setSearchErr(null);
-      return;
-    }
+    if (pickerFor === null) return;
     const q = query.trim();
-    if (q.length < 2) {
-      setSearchResults([]);
-      setSearchErr(null);
-      setSearching(false);
-      return;
-    }
+    if (q.length < 2) return;
     let cancelled = false;
-    setSearching(true);
-    setSearchErr(null);
     const t = setTimeout(async () => {
       try {
         const res = await fetchGeocode(props.baseUrl, q, 10);
@@ -385,7 +439,7 @@ export default function RouteScreen(props: Props) {
     };
   }, [query, pickerFor, props.baseUrl]);
 
-  const fitRouteOnMap = (coords: [number, number][], bottomPad: number) => {
+  const fitRouteOnMap = useCallback((coords: [number, number][], bottomPad: number) => {
     if (!mapRef.current || coords.length < 2) return;
     mapRef.current.fitToCoordinates(
       coords.map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
@@ -394,11 +448,11 @@ export default function RouteScreen(props: Props) {
           ? { top: 96, right: 96, bottom: 80, left: 430 }
           : { top: 96, right: 44, bottom: bottomPad, left: 44 },
         animated: true,
-      }
+      },
     );
-  };
+  }, [wideLayout]);
 
-  const focusCameraOnPoint = (lat: number, lon: number, heading = 0) => {
+  const focusCameraOnPoint = useCallback((lat: number, lon: number, heading = 0) => {
     mapRef.current?.animateCamera(
       {
         center: { latitude: lat, longitude: lon },
@@ -409,32 +463,37 @@ export default function RouteScreen(props: Props) {
       },
       { duration: reduceMotion ? 0 : 600 },
     );
-  };
+  }, [reduceMotion]);
+
+  const navigationInputsRef = useRef({
+    originPlace: props.originPlace,
+    safe,
+    onNavigationLocation: props.onNavigationLocation,
+  });
+  useEffect(() => {
+    navigationInputsRef.current = {
+      originPlace: props.originPlace,
+      safe,
+      onNavigationLocation: props.onNavigationLocation,
+    };
+  }, [props.onNavigationLocation, props.originPlace, safe]);
 
   // Start / stop real-time GPS tracking when GO navigation is active
   useEffect(() => {
-    if (!activeGo) {
-      setLivePos(null);
-      setFollowUser(true);
-      return;
-    }
+    if (!activeGo) return;
 
+    const navigationInputs = navigationInputsRef.current;
     // Resolve the trip's true source point (prefer exact GPS/origin coords over arterial snap)
     const srcCoord =
-      props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
-        ? { latitude: props.originPlace.lat, longitude: props.originPlace.lon }
-        : activeCard && activeCard.latlon.length > 0
-        ? { latitude: activeCard.latlon[0][0], longitude: activeCard.latlon[0][1] }
+      navigationInputs.originPlace.lat !== undefined && navigationInputs.originPlace.lon !== undefined
+        ? { latitude: navigationInputs.originPlace.lat, longitude: navigationInputs.originPlace.lon }
+        : navigationInputs.safe && navigationInputs.safe.latlon.length > 0
+        ? { latitude: navigationInputs.safe.latlon[0][0], longitude: navigationInputs.safe.latlon[0][1] }
         : null;
-
-    setFollowUser(true);
-    if (srcCoord) {
-      setLivePos({ ...srcCoord, heading: 0 });
-      focusCameraOnPoint(srcCoord.latitude, srcCoord.longitude, 0);
-    }
 
     let sub: Location.LocationSubscription | null = null;
     let cancelled = false;
+    let trackingStarted = Boolean(navigationInputs.originPlace.isGps);
     (async () => {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
@@ -452,12 +511,23 @@ export default function RouteScreen(props: Props) {
               longitude: loc.coords.longitude,
               heading: loc.coords.heading ?? 0,
             };
-            // Only pull livePos onto real GPS if user started from GPS OR is within 2 km of the trip source
             const nearSource =
               !srcCoord ||
               haversineKm(next.latitude, next.longitude, srcCoord.latitude, srcCoord.longitude) <= 2.0;
-            if (props.originPlace.isGps || nearSource) {
+            if (trackingStarted || nearSource) {
+              trackingStarted = true;
               setLivePos(next);
+              const previous = lastReroutePosition.current;
+              if (!previous || haversineKm(previous.latitude, previous.longitude, next.latitude, next.longitude) >= 0.15) {
+                lastReroutePosition.current = {
+                  latitude: next.latitude,
+                  longitude: next.longitude,
+                };
+                navigationInputsRef.current.onNavigationLocation({
+                  latitude: next.latitude,
+                  longitude: next.longitude,
+                });
+              }
             }
           }
         );
@@ -477,7 +547,7 @@ export default function RouteScreen(props: Props) {
     if (activeGo && followUser && livePos) {
       focusCameraOnPoint(livePos.latitude, livePos.longitude, livePos.heading);
     }
-  }, [activeGo, followUser, livePos?.latitude, livePos?.longitude]);
+  }, [activeGo, focusCameraOnPoint, followUser, livePos]);
 
   useEffect(() => {
     if (pinTarget || activeGo || !usual || !mapRef.current) return;
@@ -485,14 +555,16 @@ export default function RouteScreen(props: Props) {
     if (activeOption) allPts.push(...activeOption.latlon);
     fitRouteOnMap(allPts, sheetCollapsed ? 180 : 380);
   }, [
-    usual?.km,
-    activeOption?.km,
+    activeOption,
+    activeGo,
+    fitRouteOnMap,
+    pinTarget,
     props.originPlace.name,
     props.originPlace.lat,
     props.destPlace.name,
     props.destPlace.lat,
-    activeGo,
-    wideLayout,
+    sheetCollapsed,
+    usual,
   ]);
 
   const reversePinAt = (lat: number, lon: number) => {
@@ -514,7 +586,7 @@ export default function RouteScreen(props: Props) {
       latitude: currentRegionRef.current.latitude,
       longitude: currentRegionRef.current.longitude,
     };
-    setPickerFor(null);
+    closePicker();
     setLayersOpen(false);
     setPinTarget(target);
     setPinCoords(startPt);
@@ -556,7 +628,7 @@ export default function RouteScreen(props: Props) {
     };
     if (pickerFor === "origin") props.onSelectOrigin(picked);
     else props.onSelectDest(picked);
-    setPickerFor(null);
+    closePicker();
   };
 
   const cycleDemand = () => {
@@ -574,11 +646,33 @@ export default function RouteScreen(props: Props) {
     }
   };
 
+  const endNavigation = () => {
+    setActiveGo(false);
+    setLivePos(null);
+    setFollowUser(true);
+    lastReroutePosition.current = null;
+  };
+
+  const beginNavigation = (routeIndex: number) => {
+    const source =
+      props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
+        ? { latitude: props.originPlace.lat, longitude: props.originPlace.lon }
+        : safe && safe.latlon.length > 0
+        ? { latitude: safe.latlon[0][0], longitude: safe.latlon[0][1] }
+        : null;
+    setSelectedIdx(routeIndex);
+    setFollowUser(true);
+    setLivePos(source ? { ...source, heading: 0 } : null);
+    lastReroutePosition.current = source;
+    if (source) focusCameraOnPoint(source.latitude, source.longitude, 0);
+    setActiveGo(true);
+  };
+
   const demandLabel = DEMAND_LEVELS.find((d) => d.value === props.demand)?.label ?? "Normal";
   const redCount = assess?.counts.red ?? 0;
   const amberCount = assess?.counts.amber ?? 0;
 
-  // Build route cards (use options when detouring, otherwise single usual card)
+  // Show safe options when available; otherwise clearly identify unsafe fallbacks.
   const routeCards: {
     key: string;
     idx: number;
@@ -588,18 +682,28 @@ export default function RouteScreen(props: Props) {
     share?: number;
     subtitle: string;
     badge?: string;
+    unsafe?: boolean;
     latlon: [number, number][];
   }[] =
-    hasDetour && options.length > 0
-      ? options.map((opt, idx) => {
+    displayOptions.length > 0
+      ? displayOptions.map((opt, idx) => {
           const timeSaved =
-            split && split.min_all_first - opt.min_split >= 2
+            !showingUnsafeRoutes && hasDetour && split && split.min_all_first - opt.min_split >= 2
               ? ` · saves ${Math.round(split.min_all_first - opt.min_split)}m vs jam`
               : "";
           const range = opt.min_low && opt.min_high ? ` · usually ${opt.min_low}-${opt.min_high} min` : "";
-          const floodNote = opt.fallback
+          const crossingSummary = opt.crosses.length
+            ? `: ${opt.crosses.slice(0, 2).join(", ")}${opt.crosses.length > 2 ? `, +${opt.crosses.length - 2} more` : ""}`
+            : "";
+          const floodNote = opt.extended_detour
+            ? `Long safe detour · avoids all waterlogging zones${range}`
+            : showingUnsafeRoutes
+            ? `UNSAFE ROUTE · waterlogging risk${crossingSummary}`
+            : opt.fallback
             ? `Low-risk practical route${timeSaved}${range}`
-            : `Avoids ${usual?.crosses.length ?? 0} flood spot${(usual?.crosses.length ?? 0) > 1 ? "s" : ""}${timeSaved}${range}`;
+            : usual?.crosses.length
+            ? `Avoids ${usual.crosses.length} waterlogging zone${usual.crosses.length > 1 ? "s" : ""}${timeSaved}${range}`
+            : `${idx === 0 ? "Recommended route" : "Alternative route"}${range}`;
           return {
             key: opt.label,
             idx,
@@ -608,12 +712,18 @@ export default function RouteScreen(props: Props) {
             fuelInr: opt.fuel_inr,
             share: opt.share,
             subtitle: floodNote,
-            // Numbers, not letters: A and B already mean start and destination on the map.
-            badge: options.length > 1 ? `Route ${idx + 1} · ${Math.round(opt.share * 100)}%` : "Safest route",
+            unsafe: showingUnsafeRoutes || Boolean(opt.unsafe),
+            badge: showingUnsafeRoutes
+              ? `Unsafe route ${idx + 1}`
+              : options.length > 1
+              ? `Route ${idx + 1} · ${Math.round(opt.share * 100)}%`
+              : opt.extended_detour
+              ? "Extended safe detour"
+              : "Safest route",
             latlon: opt.latlon,
           };
         })
-      : usual
+      : usual && !usualCrossesWaterlogging
       ? (() => {
           const clearOpt = options[0];
           const clearMin = Math.round(clearOpt?.min_split || usual.min);
@@ -636,7 +746,7 @@ export default function RouteScreen(props: Props) {
         })()
       : [];
 
-  const activeCard = routeCards[selectedIdx] ?? routeCards[0] ?? null;
+  const activeCard = routeCards[selectedRouteIdx] ?? routeCards[0] ?? null;
 
   const mapCircles: MapCircleOverlay[] = [
     ...(props.showZones
@@ -673,8 +783,9 @@ export default function RouteScreen(props: Props) {
     latitude,
     longitude,
   });
+  const selectedRouteColor = activeCard?.unsafe ? theme.red : theme.routeSelected;
   const mapLines: MapLineOverlay[] = [];
-  if (!activeGo && usual && hasDetour) {
+  if (!activeGo && usual && hasDetour && !usualCrossesWaterlogging) {
     mapLines.push({
       id: "usual-route",
       coordinates: usual.latlon.map(toMapPoint),
@@ -684,18 +795,17 @@ export default function RouteScreen(props: Props) {
       dashPattern: [6, 6],
     });
   }
-  if (!activeGo) {
-    routeCards.forEach((route) => {
-      if (route.idx === selectedIdx) return;
-      mapLines.push({
-        id: `alternative-${route.key}`,
-        coordinates: route.latlon.map(toMapPoint),
-        color: theme.routeAlt,
-        width: 4.5,
-        onPress: () => setSelectedIdx(route.idx),
-      });
+  routeCards.forEach((route) => {
+    if (route.idx === selectedRouteIdx) return;
+    mapLines.push({
+      id: `alternative-${route.key}`,
+      coordinates: route.latlon.map(toMapPoint),
+      color: route.unsafe ? theme.red : theme.routeAlt,
+      width: 4.5,
+      opacity: activeGo ? 0.28 : 0.38,
+      onPress: () => setSelectedIdx(route.idx),
     });
-  }
+  });
   if (
     activeCard &&
     props.originPlace.lat !== undefined &&
@@ -714,7 +824,7 @@ export default function RouteScreen(props: Props) {
         { latitude: props.originPlace.lat, longitude: props.originPlace.lon },
         toMapPoint(activeCard.latlon[0]),
       ],
-      color: theme.routeSelected,
+      color: selectedRouteColor,
       width: 4,
       dashPattern: [4, 6],
     });
@@ -723,7 +833,7 @@ export default function RouteScreen(props: Props) {
     mapLines.push({
       id: `selected-${activeCard.key}`,
       coordinates: activeCard.latlon.map(toMapPoint),
-      color: theme.routeSelected,
+      color: selectedRouteColor,
       width: activeGo ? 7 : 6,
     });
   }
@@ -745,7 +855,7 @@ export default function RouteScreen(props: Props) {
         toMapPoint(activeCard.latlon[activeCard.latlon.length - 1]),
         { latitude: props.destPlace.lat, longitude: props.destPlace.lon },
       ],
-      color: theme.routeSelected,
+      color: selectedRouteColor,
       width: 4,
       dashPattern: [4, 6],
     });
@@ -756,15 +866,23 @@ export default function RouteScreen(props: Props) {
       ? routeCards.flatMap((route) => {
           const point = midpoint(route.latlon);
           if (!point) return [];
-          const selected = route.idx === selectedIdx;
+          const selected = route.idx === selectedRouteIdx;
           return [
             {
               id: `route-bubble-${route.key}`,
               coordinate: point,
               minutes: route.min,
-              label: hasDetour ? `Route ${route.key}` : "Your route",
+              label: route.unsafe
+                ? `Unsafe ${route.idx + 1}`
+                : hasDetour
+                ? `Route ${route.key}`
+                : "Your route",
               selected,
-              color: selected ? theme.routeSelected : theme.surface,
+              color: selected
+                ? route.unsafe
+                  ? theme.red
+                  : theme.routeSelected
+                : theme.surface,
               textColor: selected ? "#fff" : theme.text,
               borderColor: theme.border,
               onPress: () => setSelectedIdx(route.idx),
@@ -808,8 +926,9 @@ export default function RouteScreen(props: Props) {
             id: `start-${startPoint.latitude.toFixed(4)}-${startPoint.longitude.toFixed(4)}`,
             coordinate: startPoint,
             kind: "endpoint" as const,
+            endpointRole: "start" as const,
             color: theme.accent,
-            label: "A",
+            label: "",
             title: `Start: ${props.originPlace.name}`,
           },
         ]
@@ -820,8 +939,9 @@ export default function RouteScreen(props: Props) {
             id: `end-${endPoint.latitude.toFixed(4)}-${endPoint.longitude.toFixed(4)}`,
             coordinate: endPoint,
             kind: "endpoint" as const,
-            color: "#1c1c1e",
-            label: "B",
+            endpointRole: "destination" as const,
+            color: theme.red,
+            label: "",
             title: `Destination: ${props.destPlace.name}`,
           },
         ]
@@ -1083,6 +1203,28 @@ export default function RouteScreen(props: Props) {
       )}
 
       {/* Active Navigation Mini-Bar (Apple HIG: ≥44pt touch targets, single prominent End CTA, Re-center when panned) */}
+      {!pinTarget && activeGo && !activeCard && (
+        <View style={[styles.sheetAnchor, wideLayout && styles.wideDirectionsAnchor]}>
+          <GlassSurface theme={theme} style={styles.goBar}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.goMin, { color: theme.red }]}>Safe route unavailable</Text>
+              <Text style={[styles.goSub, { color: theme.muted }]}>
+                {props.error
+                  ? `Could not refresh the route: ${props.error}`
+                  : "No practical route avoids all waterlogging zones."}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="End trip navigation"
+              onPress={endNavigation}
+              style={[styles.endBtn, { backgroundColor: theme.red }]}
+            >
+              <Text style={styles.endBtnTxt}>End</Text>
+            </Pressable>
+          </GlassSurface>
+        </View>
+      )}
       {!pinTarget && activeGo && activeCard && (
         <View style={[styles.sheetAnchor, wideLayout && styles.wideDirectionsAnchor]}>
           {!followUser && livePos && (
@@ -1102,34 +1244,79 @@ export default function RouteScreen(props: Props) {
             </Pressable>
           )}
           <GlassSurface theme={theme} style={styles.goBar}>
-            {(() => {
-              const remKm = livePos ? remainingRouteKm(activeCard.latlon, livePos) : null;
-              const hasLiveProgress = remKm !== null && activeCard.km > 0;
-              const liveMin = hasLiveProgress
-                ? remKm < 0.08
-                  ? 0
-                  : Math.max(1, Math.round(activeCard.min * Math.min(1, remKm / activeCard.km)))
-                : activeCard.min;
-              return (
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.goMin, { color: theme.text }]}>
-                    {hasLiveProgress && liveMin === 0 ? "Arrived" : `${liveMin} min`}
-                  </Text>
-                  <Text numberOfLines={1} style={[styles.goMeta, { color: theme.muted }]}>
-                    {hasLiveProgress ? `${remKm.toFixed(1)} km left` : `${activeCard.km} km`}
-                    {activeCard.fuelInr ? ` · ~₹${activeCard.fuelInr} fuel` : ""}
-                  </Text>
-                  <Text numberOfLines={1} style={[styles.goSub, { color: theme.muted }]}>
-                    {activeCard.subtitle}
-                  </Text>
-                </View>
-              );
-            })()}
+            <View style={{ flex: 1, gap: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                {(() => {
+                  const remKm = livePos ? remainingRouteKm(activeCard.latlon, livePos) : null;
+                  const hasLiveProgress = remKm !== null && activeCard.km > 0;
+                  const liveMin = hasLiveProgress
+                    ? remKm < 0.08
+                      ? 0
+                      : Math.max(1, Math.round(activeCard.min * Math.min(1, remKm / activeCard.km)))
+                    : activeCard.min;
+                  return (
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.goMin, { color: activeCard.unsafe ? theme.red : theme.text }]}>
+                        {activeCard.unsafe ? "UNSAFE ROUTE · " : ""}
+                        {hasLiveProgress && liveMin === 0 ? "Arrived" : `${liveMin} min`}
+                      </Text>
+                      <Text numberOfLines={1} style={[styles.goMeta, { color: theme.muted }]}>
+                        {hasLiveProgress ? `${remKm.toFixed(1)} km left` : `${activeCard.km} km`}
+                        {activeCard.fuelInr ? ` · ~₹${activeCard.fuelInr} fuel` : ""}
+                      </Text>
+                      <Text numberOfLines={1} style={[styles.goSub, { color: activeCard.unsafe ? theme.red : theme.muted }]}>
+                        {activeCard.subtitle}
+                      </Text>
+                    </View>
+                  );
+                })()}
+              </View>
+              {routeCards.length > 1 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ alignItems: "center", gap: 6 }}
+                >
+                  {routeCards.map((route) => {
+                    const selected = route.idx === selectedRouteIdx;
+                    return (
+                      <Pressable
+                        key={`nav-${route.key}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${route.unsafe ? "Select unsafe route" : "Select route"} ${route.idx + 1}, ${route.min} minutes`}
+                        accessibilityState={{ selected }}
+                        onPress={() => setSelectedIdx(route.idx)}
+                        style={[
+                          styles.navRouteChip,
+                          {
+                            backgroundColor: selected
+                              ? route.unsafe
+                                ? theme.red
+                                : theme.accent
+                              : theme.insetBg,
+                            borderColor: selected
+                              ? route.unsafe
+                                ? theme.red
+                                : theme.accent
+                              : theme.border,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: selected ? "#fff" : theme.text, fontSize: 12, fontWeight: "700" }}>
+                          {`${route.unsafe ? "Unsafe" : "Route"} ${route.idx + 1} · ${route.min}m`}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                  {props.loading && <ActivityIndicator size="small" color={theme.accent} />}
+                </ScrollView>
+              )}
+            </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="End trip navigation"
               onPress={() => {
-                setActiveGo(false);
+                endNavigation();
                 if (usual) fitRouteOnMap(usual.latlon, 380);
               }}
               style={[styles.endBtn, { backgroundColor: theme.red }]}
@@ -1228,10 +1415,7 @@ export default function RouteScreen(props: Props) {
                 style={styles.sheetBody}
                 onLayout={(e) => {
                   const h = Math.ceil(e.nativeEvent.layout.height);
-                  if (!isDraggingRef.current && !sheetCollapsedRef.current && h > 40 && Math.abs(h - bodyHeightRef.current) > 2) {
-                    bodyHeightRef.current = h;
-                    setBodyHeight(h);
-                  }
+                  sheetGesture.updateBodyHeight(h);
                 }}
               >
                 {/* Mode Segmented Pill Bar + From/To Card (swipeable) */}
@@ -1276,7 +1460,7 @@ export default function RouteScreen(props: Props) {
                   <View style={[styles.insetCard, { backgroundColor: theme.insetBg }]}>
                     <View style={styles.fromToWrap}>
                       <View style={{ flex: 1 }}>
-                        <Pressable onPress={() => setPickerFor("origin")} style={styles.fromToRow}>
+                        <Pressable onPress={() => openPicker("origin")} style={styles.fromToRow}>
                           <View style={[styles.fromDot, { backgroundColor: theme.accent }]} />
                           <Text numberOfLines={1} style={[styles.fromToTxt, { color: theme.text }]}>
                             {props.originPlace.isGps
@@ -1285,7 +1469,7 @@ export default function RouteScreen(props: Props) {
                           </Text>
                         </Pressable>
                         <View style={[styles.fromToDivider, { backgroundColor: theme.border }]} />
-                        <Pressable onPress={() => setPickerFor("dest")} style={styles.fromToRow}>
+                        <Pressable onPress={() => openPicker("dest")} style={styles.fromToRow}>
                           <View style={[styles.toSquare, { backgroundColor: theme.red }]} />
                           <Text numberOfLines={1} style={[styles.fromToTxt, { color: theme.text }]}>
                             {props.destPlace.name}
@@ -1421,6 +1605,23 @@ export default function RouteScreen(props: Props) {
                   </Pressable>
                 )}
 
+                {assess && options.length === 0 && (usualCrossesWaterlogging || unsafeOptions.length > 0 || !usual) && (
+                  <View style={[styles.errBanner, { backgroundColor: theme.insetBg }]}>
+                    <Text style={[styles.errTxt, { color: theme.red }]}>
+                      {insideRiskZone?.start
+                        ? `Start is inside ${insideRiskZone.start}. `
+                        : insideRiskZone?.end
+                        ? `Destination is inside ${insideRiskZone.end}. `
+                        : ""}
+                      {unsafeOptions.length > 0
+                        ? "No safe route is available. The routes below are unsafe and may cross waterlogging zones."
+                        : usualCrossesWaterlogging
+                        ? "No safe route is available, and no unsafe fallback route could be found."
+                        : "No drivable route was found in the mapped network."}
+                    </Text>
+                  </View>
+                )}
+
                 {/* Route Option Cards with Apple-green GO button */}
                 <ScrollView
                   style={{ maxHeight: 220, flexShrink: 1 }}
@@ -1428,7 +1629,7 @@ export default function RouteScreen(props: Props) {
                   contentContainerStyle={{ gap: 8 }}
                 >
                   {routeCards.map((rc) => {
-                    const isSel = rc.idx === selectedIdx;
+                    const isSel = rc.idx === selectedRouteIdx;
                     const cardBg = reduceTransparency
                       ? theme.surface
                       : theme.isDark
@@ -1442,7 +1643,7 @@ export default function RouteScreen(props: Props) {
                           styles.routeCard,
                           {
                             backgroundColor: cardBg,
-                            borderColor: isSel ? theme.accent : theme.border,
+                            borderColor: isSel ? (rc.unsafe ? theme.red : theme.accent) : theme.border,
                             borderWidth: isSel ? 1.5 : StyleSheet.hairlineWidth,
                           },
                         ]}
@@ -1455,20 +1656,25 @@ export default function RouteScreen(props: Props) {
                             {rc.km} km{rc.fuelInr ? ` · ₹${rc.fuelInr} fuel` : ""}
                             {rc.badge ? ` · ${rc.badge}` : ""}
                           </Text>
-                          <Text numberOfLines={2} style={[styles.routeCardNote, { color: theme.muted }]}>
+                          <Text numberOfLines={2} style={[styles.routeCardNote, { color: rc.unsafe ? theme.red : theme.muted }]}>
                             {rc.subtitle}
                           </Text>
                         </View>
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={`Start navigation on route taking ${rc.min} minutes`}
-                          onPress={() => {
-                            setSelectedIdx(rc.idx);
-                            setActiveGo(true);
-                          }}
-                          style={[styles.goBtn, { backgroundColor: theme.goGreen }]}
+                          accessibilityLabel={rc.unsafe
+                            ? `Proceed on unsafe route taking ${rc.min} minutes`
+                            : `Start navigation on route taking ${rc.min} minutes`}
+                          onPress={() => beginNavigation(rc.idx)}
+                          style={[
+                            styles.goBtn,
+                            rc.unsafe && { width: 88 },
+                            { backgroundColor: rc.unsafe ? theme.red : theme.goGreen },
+                          ]}
                         >
-                          <Text style={styles.goBtnTxt}>GO</Text>
+                          <Text style={[styles.goBtnTxt, rc.unsafe && { fontSize: 12 }]}>
+                            {rc.unsafe ? "GO ANYWAY" : "GO"}
+                          </Text>
                         </Pressable>
                       </Pressable>
                     );
@@ -1485,7 +1691,7 @@ export default function RouteScreen(props: Props) {
         visible={pickerFor !== null}
         animationType="slide"
         presentationStyle="pageSheet"
-        onRequestClose={Platform.OS === "web" ? undefined : () => setPickerFor(null)}
+        onRequestClose={Platform.OS === "web" ? undefined : closePicker}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -1501,7 +1707,7 @@ export default function RouteScreen(props: Props) {
               accessibilityRole="button"
               accessibilityLabel="Close search"
               hitSlop={8}
-              onPress={() => setPickerFor(null)}
+              onPress={closePicker}
               style={styles.backBtn}
             >
               <Ionicons name="chevron-back" size={24} color={theme.accent} />
@@ -1511,7 +1717,7 @@ export default function RouteScreen(props: Props) {
               <TextInput
                 autoFocus
                 value={query}
-                onChangeText={setQuery}
+                onChangeText={handleSearchQueryChange}
                 placeholder={
                   pickerFor === "origin"
                     ? "Search start in Bengaluru"
@@ -1524,7 +1730,7 @@ export default function RouteScreen(props: Props) {
               {searching ? (
                 <ActivityIndicator size="small" color={theme.accent} />
               ) : query.length > 0 ? (
-                <Pressable onPress={() => setQuery("")}>
+                <Pressable onPress={() => handleSearchQueryChange("")}>
                   <Ionicons name="close-circle" size={18} color={theme.muted} />
                 </Pressable>
               ) : null}
@@ -1537,7 +1743,7 @@ export default function RouteScreen(props: Props) {
                 onPress={() => {
                   props.onRequestGps();
                   props.onSelectOrigin({ name: "Locating...", isGps: true });
-                  setPickerFor(null);
+                  closePicker();
                 }}
                 style={[styles.resultRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
               >
@@ -1789,6 +1995,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
+  },
+  navRouteChip: {
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderRadius: 17,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
   },
   goMin: { fontSize: 24, fontWeight: "800", letterSpacing: -0.4 },
   goMeta: { fontSize: 13, fontWeight: "600", marginTop: 2 },

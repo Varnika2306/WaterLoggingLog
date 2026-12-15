@@ -469,6 +469,8 @@ def assess(q: Query):
             "fuel_inr": r.get("fuel_inr"),
             "crosses": r["crosses"],
             "fallback": r.get("fallback", False),
+            "extended_detour": r.get("extended_detour", False),
+            "unsafe": bool(r.get("unsafe", False)),
         }
 
     # Spread drivers over safe options using realistic per-edge baseline times (Wardrop equilibrium, no double-counting)
@@ -503,13 +505,28 @@ def assess(q: Query):
         split = {"demand": demand, "min_all_first": round(float(all_first), 1),
                  "min_split": round(max(o["min_split"] for o in used), 1), "routes_used": len(used)}
 
+    unsafe_options = [
+        route_json(route)
+        | {
+            "label": f"unsafe-{index + 1}",
+            "share": 0.0,
+            "min_split": round(float(route["min"]), 1),
+        }
+        for index, route in enumerate(res.get("unsafe_options", []))
+    ]
     zones = json.loads(res["zones"].to_crs("EPSG:4326").to_json()) if res["zones"] is not None else None
+    usual_crosses_waterlogging = bool(
+        res["usual"]
+        and any("(red)" in crossing.lower() or "(amber)" in crossing.lower() for crossing in res["usual"]["crosses"])
+    )
     return {
         "hotspots": sorted(hotspots, key=order),
         "counts": {s: sum(h["status"] == s for h in hotspots) for s in ("red", "amber", "green")},
         "watch_count": sum(bool(h["watch"]) for h in hotspots),
         "rule_alerts": int(sum(rule_baseline(h["rain"]) for h in hotspots)),
-        "route": {"usual": route_json(res["usual"]), "safe": route_json(res["safe"]), "options": options, "split": split,
+        "route": {"usual": None if usual_crosses_waterlogging else route_json(res["usual"]),
+                  "usual_crosses_waterlogging": usual_crosses_waterlogging,
+                  "safe": route_json(res["safe"]), "options": options, "unsafe_options": unsafe_options, "split": split,
                   "inside_red_zone": res["inside_red_zone"]},
         "zones": zones,
         "blocked_segment": blocked,

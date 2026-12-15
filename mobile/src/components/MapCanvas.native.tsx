@@ -6,6 +6,18 @@ import type {
   MapCanvasProps,
 } from "./MapCanvas.types";
 
+function colorWithOpacity(color: string, opacity?: number): string {
+  if (opacity === undefined || opacity >= 1) return color;
+  const match = /^#([\da-f]{6})$/i.exec(color);
+  if (!match) return color;
+  const hex = match[1];
+  const red = parseInt(hex.slice(0, 2), 16);
+  const green = parseInt(hex.slice(2, 4), 16);
+  const blue = parseInt(hex.slice(4, 6), 16);
+  const alpha = Math.max(0, Math.min(1, opacity));
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
+
 const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas(
   props,
   ref,
@@ -51,7 +63,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
         <Polyline
           key={line.id}
           coordinates={line.coordinates}
-          strokeColor={line.color}
+          strokeColor={colorWithOpacity(line.color, line.opacity)}
           strokeWidth={line.width}
           lineDashPattern={line.dashPattern}
           tappable={Boolean(line.onPress)}
@@ -64,7 +76,10 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
           coordinate={marker.coordinate}
           title={marker.title}
           description={marker.description}
-          anchor={{ x: 0.5, y: marker.kind === "live" ? 0.5 : 1 }}
+          anchor={{
+            x: 0.5,
+            y: marker.kind === "live" || marker.endpointRole === "start" ? 0.5 : 1,
+          }}
           tracksViewChanges={false}
           zIndex={marker.kind === "live" ? 20 : marker.kind === "endpoint" ? 10 : 1}
         >
@@ -109,10 +124,17 @@ function MapMarkerView({ marker }: { marker: MapCanvasProps["markers"][number] }
     );
   }
   if (marker.kind === "endpoint") {
+    if (marker.endpointRole === "start") {
+      return (
+        <View style={[styles.startMarker, { backgroundColor: marker.color }]}>
+          <View style={styles.startMarkerCore} />
+        </View>
+      );
+    }
     return (
       <View style={styles.endpointWrap}>
         <View style={[styles.endpointHead, { backgroundColor: marker.color }]}>
-          <Text style={styles.endpointLabel}>{marker.label}</Text>
+          <View style={styles.endpointCore} />
         </View>
         <View style={[styles.endpointTip, { borderTopColor: marker.color }]} />
         <View style={styles.endpointShadow} />
@@ -165,6 +187,26 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.28)",
     marginTop: 3,
   },
+  startMarker: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2.5,
+    borderColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 3,
+    elevation: 5,
+  },
+  startMarkerCore: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: "#fff",
+  },
   endpointWrap: { alignItems: "center", paddingBottom: 2 },
   endpointHead: {
     width: 30,
@@ -180,7 +222,12 @@ const styles = StyleSheet.create({
     shadowRadius: 5,
     elevation: 6,
   },
-  endpointLabel: { color: "#fff", fontSize: 13, fontWeight: "800" },
+  endpointCore: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: "#fff",
+  },
   endpointTip: {
     width: 0,
     height: 0,

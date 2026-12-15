@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StatusBar, StyleSheet, Text, useColorScheme, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
@@ -70,6 +70,7 @@ function MainApp() {
   const [mlReplay, setMlReplay] = useState<MlReplayResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const assessRequestId = useRef(0);
 
   const theme = darkMode ? DARK_THEME : LIGHT_THEME;
 
@@ -175,7 +176,9 @@ function MainApp() {
   }, [baseUrl]);
 
   const runAssess = useCallback(async () => {
+    const requestId = ++assessRequestId.current;
     if (originPlace.isGps && (originPlace.lat === undefined || originPlace.lon === undefined)) {
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -202,13 +205,29 @@ function MainApp() {
             ? [destPlace.lat, destPlace.lon]
             : null,
       });
-      setAssess(res);
+      if (requestId === assessRequestId.current) setAssess(res);
     } catch (e: any) {
-      setError(e?.message || "Cannot reach backend — tap ⚙ to set server URL.");
+      if (requestId === assessRequestId.current) {
+        setAssess(null);
+        setError(e?.message || "Cannot reach backend — tap ⚙ to set server URL.");
+      }
     } finally {
-      setLoading(false);
+      if (requestId === assessRequestId.current) setLoading(false);
     }
   }, [baseUrl, mode, mlDay, rainToday, demand, originPlace, destPlace, blockage, culvert, culvertBlockage]);
+
+  const handleNavigationLocation = useCallback(
+    (location: { latitude: number; longitude: number }) => {
+      setOriginPlace((current) => ({
+        ...current,
+        name: current.isGps ? current.name : "Current location",
+        lat: location.latitude,
+        lon: location.longitude,
+        isGps: true,
+      }));
+    },
+    [],
+  );
 
   useEffect(() => {
     runAssess();
@@ -243,6 +262,7 @@ function MainApp() {
         originPlace={originPlace}
         destPlace={destPlace}
         gpsCoords={gpsCoords}
+        onNavigationLocation={handleNavigationLocation}
         onSelectOrigin={(p) => {
           setOriginPlace(p);
           pushRecent(p);
@@ -322,17 +342,19 @@ function MainApp() {
               <Ionicons name="close" size={18} color={theme.text} />
             </Pressable>
           </View>
-          <SettingsScreen
-            theme={theme}
-            baseUrl={baseUrl}
-            onSaveBaseUrl={handleSaveBaseUrl}
-            darkMode={darkMode}
-            onToggleDarkMode={handleToggleDarkMode}
-            showZones={showZones}
-            onToggleZones={setShowZones}
-            showStreetSpots={showStreetSpots}
-            onToggleStreetSpots={setShowStreetSpots}
-          />
+          {settingsOpen && (
+            <SettingsScreen
+              theme={theme}
+              baseUrl={baseUrl}
+              onSaveBaseUrl={handleSaveBaseUrl}
+              darkMode={darkMode}
+              onToggleDarkMode={handleToggleDarkMode}
+              showZones={showZones}
+              onToggleZones={setShowZones}
+              showStreetSpots={showStreetSpots}
+              onToggleStreetSpots={setShowStreetSpots}
+            />
+          )}
         </View>
       </Modal>
     </SafeAreaView>

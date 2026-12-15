@@ -16,12 +16,16 @@ interface Props {
  * iOS and Android keep using GlassSurface.tsx (expo-blur).
  */
 export default function GlassSurface({ theme, style, variant = "regular", children }: Props) {
-  const [reduceTransparency, setReduceTransparency] = useState(false);
+  const [reduceTransparency, setReduceTransparency] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-transparency: reduce)").matches,
+  );
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
     const mq = window.matchMedia("(prefers-reduced-transparency: reduce)");
-    setReduceTransparency(mq.matches);
     const onChange = (e: MediaQueryListEvent) => setReduceTransparency(e.matches);
     mq.addEventListener?.("change", onChange);
     return () => mq.removeEventListener?.("change", onChange);

@@ -67,3 +67,94 @@ def test_snap_distance():
     assert r.snap_distance_m(12.90, 77.50) < 1
     assert 90 < r.snap_distance_m(12.901, 77.50) < 130      # about 111 m north of node 1
     assert r.snap_distance_m(19.07, 72.87) > 100_000        # Mumbai
+
+
+def make_route_router(coords, edges, red=(), amber=()):
+    g = nx.MultiDiGraph()
+    for node, (lon, lat) in coords.items():
+        g.add_node(node, x=lon, y=lat)
+    for u, v, key, length, seconds in edges:
+        g.add_edge(u, v, key, highway="primary", length=length, travel_time=seconds)
+    r = object.__new__(Router)
+    r.g = g
+    r.node_ids = np.array(list(coords))
+    r.node_lonlat = np.array([coords[node] for node in coords])
+    r.zones = lambda _assessed: None
+    r._affected = lambda _zones: (set(red), set(amber))
+    return r
+
+
+def test_safe_alternatives_avoid_amber_segments():
+    coords = {
+        1: (77.50, 12.90),
+        2: (77.51, 12.90),
+        3: (77.51, 12.91),
+        4: (77.52, 12.90),
+    }
+    edges = [
+        (1, 2, 0, 1000.0, 60.0),
+        (2, 4, 0, 1000.0, 60.0),
+        (1, 3, 0, 1500.0, 100.0),
+        (3, 4, 0, 1500.0, 100.0),
+    ]
+    r = make_route_router(coords, edges, amber={(2, 4, 0)})
+
+    result = r.route((12.90, 77.50), (12.90, 77.52), assessed=None)
+
+    assert result["options"]
+    assert all((2, 4, 0) not in option["edges"] for option in result["options"])
+
+
+def test_offers_safe_extended_detour_when_practical_cap_excludes_it():
+    coords = {
+        1: (77.50, 12.90),
+        2: (77.51, 12.90),
+        3: (77.52, 12.90),
+        4: (77.53, 12.90),
+        5: (77.50, 12.91),
+    }
+    edges = [
+        (1, 2, 0, 1000.0, 60.0),
+        (2, 3, 0, 1000.0, 60.0),
+        (3, 4, 0, 1000.0, 60.0),
+        (1, 5, 0, 4000.0, 600.0),
+        (5, 4, 0, 4000.0, 600.0),
+    ]
+    r = make_route_router(coords, edges, red={(2, 3, 0)})
+
+    result = r.route((12.90, 77.50), (12.90, 77.53), assessed=None)
+
+    assert result["usual"] is not None
+    assert result["safe"] is not None
+    assert result["safe"]["extended_detour"] is True
+    assert result["unsafe_options"] == []
+    assert all((2, 3, 0) not in option["edges"] for option in result["options"])
+    assert all(not option["crosses"] for option in result["options"])
+
+
+def test_returns_marked_unsafe_routes_when_every_path_crosses_a_risk_zone():
+    coords = {
+        1: (77.50, 12.90),
+        2: (77.51, 12.90),
+        3: (77.52, 12.90),
+        4: (77.53, 12.90),
+        5: (77.50, 12.91),
+    }
+    edges = [
+        (1, 2, 0, 1000.0, 60.0),
+        (2, 3, 0, 1000.0, 60.0),
+        (3, 4, 0, 1000.0, 60.0),
+        (1, 5, 0, 4000.0, 600.0),
+        (5, 4, 0, 4000.0, 600.0),
+    ]
+    blocked = {(1, 2, 0), (2, 3, 0), (3, 4, 0), (1, 5, 0), (5, 4, 0)}
+    r = make_route_router(coords, edges, red=blocked)
+
+    result = r.route((12.90, 77.50), (12.90, 77.53), assessed=None)
+
+    assert result["usual"] is not None
+    assert result["safe"] is None
+    assert result["options"] == []
+    assert result["unsafe_options"]
+    assert all(option["unsafe"] for option in result["unsafe_options"])
+    assert all(any(edge in blocked for edge in option["edges"]) for option in result["unsafe_options"])
