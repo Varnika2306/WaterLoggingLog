@@ -77,7 +77,18 @@ async function requestJson<T>(url: string, init?: RequestInit, timeoutMs = 45000
       }
       throw new Error(detail || `HTTP ${res.status}`);
     }
-    return (await res.json()) as T;
+    const body = await res.text();
+    try {
+      return JSON.parse(body) as T;
+    } catch {
+      const contentType = res.headers.get("content-type") || "unknown content type";
+      if (body.trimStart().startsWith("<") || contentType.includes("text/html")) {
+        throw new Error(
+          `The server returned a web page instead of API data for ${url}. Set Backend Engine URL to the server.py address (for Expo web development, use http://<computer-IP>:8000).`
+        );
+      }
+      throw new Error(`The server returned invalid JSON for ${url} (${contentType}).`);
+    }
   } catch (err: any) {
     if (err?.name === "AbortError") {
       throw new Error(
