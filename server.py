@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, field_validator
 from sklearn.metrics import roc_auc_score
 
 import config
+from pipeline import drain_graph
 from pipeline import rain as rainfeed
 from pipeline import traffic, travel_time
 from pipeline.risk import DrainModel, rule_baseline
@@ -31,7 +32,11 @@ from pipeline.routing import PLACES, Router
 sys.path.append(str(config.ROOT / "combined_models"))
 import live_features  # noqa: E402  same feature code as combined_models/live_model.py
 
-WEB = config.ROOT / "web"
+LEGACY_WEB = config.ROOT / "web"
+# The unified Expo web build (cd mobile && npx expo export -p web). Used when it exists;
+# otherwise the old web/ page is served so nothing breaks before the first build.
+UNIFIED_WEB = config.ROOT / "mobile" / "dist"
+WEB = UNIFIED_WEB if (UNIFIED_WEB / "index.html").exists() else LEGACY_WEB
 OUTLOOK_DAYS = (1, 2, 3)
 FORECAST_TTL_S = 1800
 
@@ -42,9 +47,12 @@ _forecast = {"at": 0.0, "data": None}
 _wards_geojson = None
 
 app = FastAPI(title="Bengaluru Waterlogging Early-Warning")
+# Permissive by default, so the Expo web build, a localtunnel URL and a phone on the same Wi-Fi all
+# work out of the box. A deployment narrows it with e.g. WL_CORS_ORIGINS="https://app.example.com".
+CORS_ORIGINS = [o.strip() for o in os.environ.get("WL_CORS_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -153,6 +161,9 @@ def geocode(q: str, limit: int = 8):
 @app.get("/api/reverse")
 def reverse_geocode(lat: float, lon: float):
     """Turn GPS [lat, lon] into a readable Bengaluru street/area name."""
+    # NaN/inf pass FastAPI's float parsing but cannot go back out as JSON, so they used to end in a 500.
+    if not (np.isfinite(lat) and np.isfinite(lon)):
+        raise HTTPException(400, "lat and lon must be real numbers")
     if not _in_bbox(lat, lon):
         return {"name": "Outside Bengaluru", "subtitle": f"{lat:.4f}, {lon:.4f}", "lat": lat, "lon": lon}
     try:
@@ -338,7 +349,7 @@ def replay_dates():
 
 @app.get("/api/drains")
 def drains():
-    return json.loads((config.OUT_DIR / "drain_graph_edges.geojson").read_text())
+    return drain_graph.edges_geojson()
 
 
 def _resolve_point(name: str, coords: Optional[Tuple[float, float]], label: str) -> Tuple[float, float]:
@@ -482,6 +493,9 @@ def assess(q: Query):
         for i, (o, sh, m) in enumerate(zip(res["options"], shares, minutes)):
             rj = route_json(o)
             m_val = round(float(m), 1)
+            # The card shows min_split, so keep min on the same number: min, min_low and min_high
+            # must agree, or an option can read "68 min · usually 57-79 min".
+            rj["min"] = round(m_val)
             rj["min_low"] = round(m_val * travel_time.RANGE_LOW)
             rj["min_high"] = max(round(m_val * travel_time.RANGE_HIGH), rj["min_low"] + 1)
             options.append(rj | {"label": "ABC"[i], "share": round(float(sh), 3), "min_split": m_val})
@@ -504,6 +518,13 @@ def assess(q: Query):
         "ml": ml_info,
         "street_spots": spots,
     }
+
+
+@app.get("/api/assess", include_in_schema=False)
+def assess_wrong_method():
+    """POST only. Without this the catch-all static mount answers 404, which reads like a missing
+    endpoint instead of the wrong method."""
+    raise HTTPException(405, "use POST /api/assess", headers={"Allow": "POST"})
 
 
 @app.get("/api/ml_live")
@@ -639,6 +660,9 @@ def ml_replay(date: str = DEFAULT_REPLAY_DAY):
 def index():
     return FileResponse(WEB / "index.html")
 
+
+if LEGACY_WEB.exists():
+    app.mount("/legacy", StaticFiles(directory=LEGACY_WEB, html=True), name="legacy")
 
 app.mount("/", StaticFiles(directory=WEB), name="web")
 

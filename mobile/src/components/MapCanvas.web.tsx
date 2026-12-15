@@ -4,7 +4,7 @@ import React, {
   useImperativeHandle,
   useRef,
 } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import L, { type LayerGroup, type Map as LeafletMap } from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "../web.css";
@@ -195,7 +195,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
   }, [props.bubbles]);
 
   return (
-    <View style={props.style}>
+    <View style={[StyleSheet.absoluteFill, props.style]}>
       <div
         ref={containerRef}
         className="map-canvas-leaflet"

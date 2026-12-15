@@ -9,16 +9,27 @@ import {
   MlReplayResponse,
 } from "./types";
 
-export const FALLBACK_BASE_URL = "http://192.168.1.10:8000";
+const ENV_API_URL =
+  typeof process !== "undefined" ? process.env?.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, "") : "";
+
+export const FALLBACK_BASE_URL = ENV_API_URL || "http://192.168.1.10:8000";
+
+// Ports the Expo dev server uses for the web build. There the API is on port 8000 of the same host.
+const EXPO_DEV_PORTS = new Set(["8081", "8082", "19006"]);
+
+function detectWebUrl(): string | null {
+  if (Platform.OS !== "web" || typeof window === "undefined" || !window.location) return null;
+  const { origin, protocol, hostname, port } = window.location;
+  if (!hostname || protocol === "file:") return null;
+  // Served by server.py (or a tunnel): the page and the API share one origin.
+  if (!EXPO_DEV_PORTS.has(port)) return origin;
+  // `npx expo start --web`: the page is on the Expo port, the API is on server.py's port.
+  return `${protocol}//${hostname}:8000`;
+}
 
 function detectExpoHostUrl(): string {
-  if (Platform.OS === "web" && typeof window !== "undefined") {
-    if (["8081", "8082", "19006"].includes(window.location.port)) {
-      return `http://${window.location.hostname}:8000`;
-    }
-    return window.location.origin;
-  }
-
+  const web = detectWebUrl();
+  if (web) return web;
   try {
     const scriptUrl: string | undefined = NativeModules?.SourceCode?.scriptURL;
     if (scriptUrl) {
@@ -37,7 +48,11 @@ function detectExpoHostUrl(): string {
 export const DEFAULT_BASE_URL = detectExpoHostUrl();
 
 function cleanUrl(base: string): string {
-  return base.trim().replace(/\/+$/, "");
+  const trimmed = base.trim().replace(/\/+$/, "");
+  // People type an address without the scheme ("192.168.1.10:8000"). fetch() then reads it as a path
+  // on the current site and the server answers "Not Found", which tells the user nothing. Assume http.
+  if (!trimmed || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return trimmed;
+  return `http://${trimmed}`;
 }
 
 async function requestJson<T>(url: string, init?: RequestInit, timeoutMs = 45000): Promise<T> {
@@ -80,9 +95,14 @@ async function requestJson<T>(url: string, init?: RequestInit, timeoutMs = 45000
         `Timed out reaching ${url}. Check that server.py is running and Windows Firewall allows port 8000.`
       );
     }
-    if (String(err?.message || "").toLowerCase().includes("network request failed")) {
+    const msg = String(err?.message || "");
+    if (/failed to parse url|invalid url/i.test(msg)) {
+      throw new Error(`"${url}" is not a valid server address. Use the form http://<laptop-IP>:8000.`);
+    }
+    // React Native says "Network request failed", browsers say "Failed to fetch" or "Load failed".
+    if (/network request failed|failed to fetch|networkerror|load failed|fetch failed/i.test(msg)) {
       throw new Error(
-        `Network blocked for ${url}. Make sure phone & laptop are on the same Wi-Fi (or use an HTTPS tunnel URL in Settings).`
+        `Cannot reach ${url}. Check that server.py is running, that the address and port are right, and that phone & laptop are on the same Wi-Fi (or use an HTTPS tunnel URL in Settings).`
       );
     }
     throw err;

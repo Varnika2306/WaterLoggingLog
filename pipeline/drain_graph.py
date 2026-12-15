@@ -7,6 +7,7 @@ OSM then annotates each segment: is there a mapped drain along it, does it run t
 and which arterial roads cross it (each crossing is a culvert, the usual blockage point).
 
 """
+import json
 import pickle
 
 import geopandas as gpd
@@ -163,6 +164,17 @@ def _export(g, edges):
 def load():
     with open(GRAPH_PKL, "rb") as f:
         return pickle.load(f)
+
+
+def edges_geojson():
+    """The drain edges as a GeoJSON FeatureCollection, or an empty one before the pipeline has run.
+
+    Both clients (server.py's /api/drains and the Streamlit dashboard) read this file, and on a fresh
+    clone it does not exist yet: an empty layer is an honest answer, a 500 or a crash is not.
+    """
+    if not EDGES_GEOJSON.exists():
+        return {"type": "FeatureCollection", "features": []}
+    return json.loads(EDGES_GEOJSON.read_text())
 
 
 def hotspot_nodes(g):

@@ -10,10 +10,10 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   Switch,
   Text,
   TextInput,
-  useWindowDimensions,
   View,
 } from "react-native";
 import * as Location from "expo-location";
@@ -30,13 +30,20 @@ import type {
   MapRegion,
 } from "../components/MapCanvas.types";
 import { fetchGeocode, fetchReverseGeocode, haversineKm } from "../api";
-import { AssessMode, AssessResponse, GeoResult, Place, RouteOption, SelectedPlace } from "../types";
+import { AssessMode, AssessResponse, CulvertOption, GeoResult, Place, RouteOption, SelectedPlace } from "../types";
 import { ThemePalette } from "../theme";
 
 interface Props {
   theme: ThemePalette;
   baseUrl: string;
   places: Place[];
+  culverts: CulvertOption[];
+  culvert: string | null;
+  onChangeCulvert: (id: string | null) => void;
+  blockage: number;
+  onChangeBlockage: (v: number) => void;
+  culvertBlockage: number;
+  onChangeCulvertBlockage: (v: number) => void;
   recentPlaces: GeoResult[];
   assess: AssessResponse | null;
   loading: boolean;
@@ -66,7 +73,6 @@ interface Props {
   onOpenAlerts: () => void;
   onOpenSettings: () => void;
 }
-
 const BENGALURU_REGION: MapRegion = {
   latitude: 12.95,
   longitude: 77.62,
@@ -120,6 +126,46 @@ function remainingRouteKm(
   return rem;
 }
 
+function Stepper({
+  theme,
+  label,
+  value,
+  onChange,
+}: {
+  theme: ThemePalette;
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+}) {
+  const step = (d: number) => onChange(Math.round(Math.min(1, Math.max(0, value + d)) * 100) / 100);
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+      <Text style={{ color: theme.text, fontSize: 13, fontWeight: "500" }}>{label}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Lower ${label}`}
+          onPress={() => step(-0.1)}
+          style={{ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: theme.surface }}
+        >
+          <Ionicons name="remove" size={16} color={theme.text} />
+        </Pressable>
+        <Text style={{ color: theme.text, fontSize: 14, fontWeight: "700", minWidth: 40, textAlign: "center" }}>
+          {Math.round(value * 100)}%
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Raise ${label}`}
+          onPress={() => step(0.1)}
+          style={{ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: theme.surface }}
+        >
+          <Ionicons name="add" size={16} color={theme.text} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export default function RouteScreen(props: Props) {
   const { theme, places, recentPlaces, assess, loading, error } = props;
   const mapRef = useRef<MapCanvasHandle>(null);
@@ -152,6 +198,7 @@ export default function RouteScreen(props: Props) {
     return window.matchMedia("(prefers-reduced-transparency: reduce)").matches;
   });
   const [layersOpen, setLayersOpen] = useState(false);
+  const [drainsOpen, setDrainsOpen] = useState(false);
 
   useEffect(() => {
     if (Platform.OS === "web") {
@@ -352,21 +399,16 @@ export default function RouteScreen(props: Props) {
   };
 
   const focusCameraOnPoint = (lat: number, lon: number, heading = 0) => {
-    if (!mapRef.current) return;
-    // iOS Apple Maps uses `altitude` (meters) for zoom level; Android Google Maps uses `zoom`.
-    // Passing both guarantees proper street-level zoom on iOS and Android.
-    const cam = {
-      center: { latitude: lat, longitude: lon },
-      altitude: 650,
-      zoom: 16.5,
-      pitch: reduceMotion ? 0 : 45,
-      heading: !reduceMotion && heading >= 0 ? heading : 0,
-    };
-    if (reduceMotion) {
-      mapRef.current.setCamera(cam);
-    } else {
-      mapRef.current.animateCamera(cam, { duration: 600 });
-    }
+    mapRef.current?.animateCamera(
+      {
+        center: { latitude: lat, longitude: lon },
+        ...(Platform.OS === "ios"
+          ? { altitude: 1100, pitch: 45 }
+          : { zoom: 16.5, pitch: 45 }),
+        heading,
+      },
+      { duration: reduceMotion ? 0 : 600 },
+    );
   };
 
   // Start / stop real-time GPS tracking when GO navigation is active
@@ -566,7 +608,8 @@ export default function RouteScreen(props: Props) {
             fuelInr: opt.fuel_inr,
             share: opt.share,
             subtitle: floodNote,
-            badge: options.length > 1 ? `Route ${opt.label} · ${Math.round(opt.share * 100)}%` : "Safest route",
+            // Numbers, not letters: A and B already mean start and destination on the map.
+            badge: options.length > 1 ? `Route ${idx + 1} · ${Math.round(opt.share * 100)}%` : "Safest route",
             latlon: opt.latlon,
           };
         })
@@ -848,7 +891,7 @@ export default function RouteScreen(props: Props) {
           accessibilityLabel="Flood weather summary and alerts"
           hitSlop={6}
           onPress={props.onOpenAlerts}
-          style={styles.topLeftAnchor}
+          style={[styles.topLeftAnchor, wideLayout && { left: 56 }]}
         >
           <GlassSurface theme={theme} style={styles.weatherPill}>
             <View style={styles.weatherTop}>
@@ -975,7 +1018,7 @@ export default function RouteScreen(props: Props) {
 
       {/* Pin-Drop Confirmation Glass Sheet */}
       {pinTarget && (
-        <View style={styles.sheetAnchor}>
+        <View style={[styles.sheetAnchor, wideLayout && styles.wideDirectionsAnchor]}>
           <GlassSurface theme={theme} style={styles.sheet}>
             <View style={styles.grabHandle} />
             <View style={styles.pinBarTop}>
@@ -1041,7 +1084,7 @@ export default function RouteScreen(props: Props) {
 
       {/* Active Navigation Mini-Bar (Apple HIG: ≥44pt touch targets, single prominent End CTA, Re-center when panned) */}
       {!pinTarget && activeGo && activeCard && (
-        <View style={styles.sheetAnchor}>
+        <View style={[styles.sheetAnchor, wideLayout && styles.wideDirectionsAnchor]}>
           {!followUser && livePos && (
             <Pressable
               accessibilityRole="button"
@@ -1127,7 +1170,14 @@ export default function RouteScreen(props: Props) {
               </Pressable>
 
               <View style={styles.sheetHeaderRow}>
-                <Text style={[styles.directionsTitle, { color: theme.text }]}>Directions</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={sheetCollapsed ? "Expand directions" : "Collapse directions"}
+                  onPress={() => toggleCollapsed()}
+                  style={{ flex: 1, paddingVertical: 2 }}
+                >
+                  <Text style={[styles.directionsTitle, { color: theme.text }]}>Directions</Text>
+                </Pressable>
                 <View style={styles.headerActions}>
                   {loading && <ActivityIndicator size="small" color={theme.accent} />}
                   <Pressable
@@ -1287,6 +1337,18 @@ export default function RouteScreen(props: Props) {
                     <Ionicons name="chevron-down" size={13} color={theme.muted} />
                   </Pressable>
 
+                  {props.mode === "scenario" && (
+                    <Pressable
+                      onPress={() => setDrainsOpen((v) => !v)}
+                      style={[styles.filterPill, { backgroundColor: drainsOpen ? theme.accentSoft : theme.insetBg }]}
+                    >
+                      <Text style={[styles.filterPillTxt, { color: drainsOpen ? theme.accent : theme.text }]}>
+                        Drains &amp; Culverts{props.culvert ? " (1)" : ""}
+                      </Text>
+                      <Ionicons name={drainsOpen ? "chevron-up" : "chevron-down"} size={13} color={theme.muted} />
+                    </Pressable>
+                  )}
+
                   <Pressable
                     onPress={props.onOpenAlerts}
                     style={[styles.filterPill, { backgroundColor: theme.insetBg }]}
@@ -1297,6 +1359,58 @@ export default function RouteScreen(props: Props) {
                     <Ionicons name="chevron-forward" size={13} color={theme.muted} />
                   </Pressable>
                 </ScrollView>
+
+                {/* Scenario only: drain blockage, culvert what-if and the BBMP "Clear first" list */}
+                {props.mode === "scenario" && drainsOpen && (
+                  <View style={[styles.insetCard, { backgroundColor: theme.insetBg, padding: 12, gap: 10 }]}>
+                    <Stepper
+                      theme={theme}
+                      label="Typical drain blockage"
+                      value={props.blockage}
+                      onChange={props.onChangeBlockage}
+                    />
+                    <Text style={[styles.layerTxt, { color: theme.text }]}>Block one culvert (what-if)</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                      {[{ id: "", label: "None" }, ...props.culverts].map((c) => {
+                        const on = (props.culvert ?? "") === c.id;
+                        return (
+                          <Pressable
+                            key={c.id || "none"}
+                            onPress={() => props.onChangeCulvert(c.id || null)}
+                            style={[styles.filterPill, { backgroundColor: on ? theme.accent : theme.surface }]}
+                          >
+                            <Text style={[styles.filterPillTxt, { color: on ? "#fff" : theme.text }]}>{c.label}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                    {props.culvert ? (
+                      <Stepper
+                        theme={theme}
+                        label="Culvert blockage"
+                        value={props.culvertBlockage}
+                        onChange={props.onChangeCulvertBlockage}
+                      />
+                    ) : null}
+                    <Text style={[styles.layerTxt, { color: theme.text }]}>Clear first (BBMP maintenance)</Text>
+                    {(assess?.clear_first ?? []).length === 0 ? (
+                      <Text style={[styles.routeCardNote, { color: theme.muted }]}>
+                        No blockage is limiting any hotspot right now. Raise the typical blockage to see where clearing helps.
+                      </Text>
+                    ) : (
+                      (assess?.clear_first ?? []).map((c, i) => (
+                        <View key={`${c.label}-${i}`} style={{ gap: 2 }}>
+                          <Text style={[styles.layerTxt, { color: theme.text }]}>
+                            {i + 1}. {c.label}  +{c.threshold_gain_mm_h} mm/h
+                          </Text>
+                          <Text style={[styles.routeCardNote, { color: theme.muted }]}>
+                            Helps {c.hotspots_helped} · drains {c.upstream_km2} km²
+                          </Text>
+                        </View>
+                      ))
+                    )}
+                  </View>
+                )}
 
                 {error && (
                   <Pressable
@@ -1341,7 +1455,7 @@ export default function RouteScreen(props: Props) {
                             {rc.km} km{rc.fuelInr ? ` · ₹${rc.fuelInr} fuel` : ""}
                             {rc.badge ? ` · ${rc.badge}` : ""}
                           </Text>
-                          <Text numberOfLines={1} style={[styles.routeCardNote, { color: theme.muted }]}>
+                          <Text numberOfLines={2} style={[styles.routeCardNote, { color: theme.muted }]}>
                             {rc.subtitle}
                           </Text>
                         </View>
@@ -1578,7 +1692,7 @@ const styles = StyleSheet.create({
 
   sheetAnchor: { position: "absolute", left: 10, right: 10, bottom: 10 },
   wideDirectionsAnchor: {
-    top: 72,
+    top: undefined,
     left: 16,
     right: undefined,
     bottom: 16,

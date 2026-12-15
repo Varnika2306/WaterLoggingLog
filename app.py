@@ -10,6 +10,7 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 import config
+from pipeline import drain_graph
 from pipeline import rain as rainfeed
 from pipeline.risk import DrainModel, rule_baseline
 from pipeline.routing import PLACES, Router
@@ -25,7 +26,6 @@ st.set_page_config(page_title="Bengaluru Waterlogging Early-Warning", layout="wi
 def load():
     return DrainModel(), Router()
 
-
 @st.cache_data(ttl=1800)
 def live_forecast():
     hs = pd.read_csv(config.HOTSPOTS_CSV)
@@ -34,10 +34,15 @@ def live_forecast():
 
 @st.cache_data
 def drain_lines():
-    return json.loads((config.OUT_DIR / "drain_graph_edges.geojson").read_text())
+    return drain_graph.edges_geojson()
 
 
-model, router = load()
+try:
+    model, router = load()
+except Exception as e:  # a fresh clone without the pipeline outputs: say so instead of a traceback
+    st.error(f"Could not load the models ({e.__class__.__name__}: {e}). Run the pipeline first: "
+             "python run_stage1.py, run_stage2.py, run_terrain.py, run_network.py.")
+    st.stop()
 
 # ---------------- sidebar ----------------
 st.sidebar.header("Rain")

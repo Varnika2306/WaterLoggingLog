@@ -696,12 +696,12 @@ function renderRoutes(d) {
     const w = used ? 4 + 6 * o.share : 3;
     if (used) L.polyline(o.latlon, { color: "#fff", weight: w + 4, opacity: 0.85, lineCap: "round" }).addTo(layers.routes);
     L.polyline(o.latlon, { color: c, weight: w, opacity: used ? 1 : 0.55, dashArray: used ? null : "6 8", lineCap: "round" })
-      .bindTooltip(`Route ${o.label} · ${Math.round(o.share * 100)}% of drivers · ${Math.round(o.min_split)} min`, { sticky: true })
+      .bindTooltip(`Route ${i + 1} · ${Math.round(o.share * 100)}% of drivers · ${Math.round(o.min_split)} min`, { sticky: true })
       .addTo(layers.routes);
     const mid = o.latlon[Math.floor(o.latlon.length * (0.35 + 0.15 * i))];
     if (mid) {
       L.marker(mid, { icon: L.divIcon({ className: "", iconSize: [20, 20], iconAnchor: [10, 10],
-        html: `<div class="route-label" style="background:${c}">${o.label}</div>` }), interactive: false, zIndexOffset: 500 })
+        html: `<div class="route-label" style="background:${c}">${i + 1}</div>` }), interactive: false, zIndexOffset: 500 })
         .addTo(layers.routes);
     }
   }
@@ -752,7 +752,8 @@ function routeCard(kind, r, extra = "") {
   </div>`;
 }
 
-// Route options A / B / C: colour per option, the share of drivers sent on it, minutes at that split.
+// Route options, numbered 1 / 2 / 3 so they cannot be read as the A (start) and B (destination) pins:
+// colour per option, the share of drivers sent on it, minutes at that split.
 const OPTION_COLOR = ["--route-safe", "--route-b", "--route-c"];
 
 function splitHtml(route) {
@@ -761,14 +762,14 @@ function splitHtml(route) {
   const many = split.routes_used > 1;
   const head = many
     ? `<div class="split-head"><b>${Math.round(split.min_split)} min</b><span>for everyone, spread over ${split.routes_used} routes</span></div>
-       <p class="split-sub">If all ${split.demand.toLocaleString("en-IN")} drivers took Route A: ${Math.round(split.min_all_first)} min.</p>`
-    : `<div class="split-head"><b>${Math.round(split.min_split)} min</b><span>everyone fits on Route A</span></div>
+       <p class="split-sub">If all ${split.demand.toLocaleString("en-IN")} drivers took Route 1: ${Math.round(split.min_all_first)} min.</p>`
+    : `<div class="split-head"><b>${Math.round(split.min_split)} min</b><span>everyone fits on one route</span></div>
        <p class="split-sub">${split.demand ? "Raise the number of drivers to see the traffic spread." : "Set how many drivers make this trip."}</p>`;
   const rows = options.map((o, i) => {
     const pct = Math.round(o.share * 100);
     const risk = o.crosses.length ? `<div class="crosses">${o.crosses.map(hotspotPill).join("")}</div>` : "";
     return `<div class="opt ${pct < 3 ? "unused" : ""}">
-      <span class="opt-tag" style="background:var(${OPTION_COLOR[i]})">${o.label}</span>
+      <span class="opt-tag" style="background:var(${OPTION_COLOR[i]})">${i + 1}</span>
       <div class="opt-main">
         <div class="opt-line"><b>${Math.round(o.min_split)} min</b><span>${o.km} km · ${Math.round(o.min_free ?? o.min)} min when empty</span><em>${pct}%</em></div>
         <div class="opt-bar"><i style="width:${pct}%;background:var(${OPTION_COLOR[i]})"></i></div>

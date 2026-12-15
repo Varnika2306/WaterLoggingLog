@@ -20,6 +20,10 @@ traffic), capacities are planning values, not measured counts, and segments shar
 import numpy as np
 
 BPR_ALPHA, BPR_BETA = 0.15, 4
+# The BPR curve is calibrated around capacity: (flow/capacity)^4 grows without bound, so one undersized
+# segment asked to carry five times its capacity came out ~90x slower and a 13 km trip took 25 hours.
+# Beyond v/c 1.5 the curve says nothing useful, so the ratio is clamped there (worst case 1.76x free flow).
+MAX_V_C = 1.5
 # vehicles per hour per lane, and total lanes when OSM has no `lanes` tag (Indian urban planning values)
 LANE_FLOW = {"motorway": 1900, "trunk": 1800, "primary": 1500, "secondary": 1200, "tertiary": 900}
 DEFAULT_LANES = {"motorway": 4, "trunk": 4, "primary": 4, "secondary": 2, "tertiary": 2}
@@ -69,11 +73,14 @@ def split(g, routes, demand, edge_t0=None):
     cap = np.array([capacity(g.edges[e]) for e in edges])
     # Segments every option uses (around the start and end points) carry the same load whatever the
     # split, and real trips start across a neighbourhood, not at one point: they stay at free-flow.
-    congestible = inc.sum(axis=0) < len(routes)
+    # With a single route there is no split to protect, so the whole trip congests: otherwise the
+    # demand setting would do nothing whenever the router found only one safe route.
+    congestible = inc.sum(axis=0) < len(routes) if len(routes) > 1 else np.ones(len(edges), dtype=bool)
 
     def times(shares):
         flow = demand * shares @ inc
-        return inc @ (t0 * (1 + congestible * BPR_ALPHA * (flow / cap) ** BPR_BETA))
+        v_c = np.clip(flow / cap, 0.0, MAX_V_C)
+        return inc @ (t0 * (1 + congestible * BPR_ALPHA * v_c ** BPR_BETA))
 
     shares = np.zeros(len(routes))
     shares[0] = 1.0
