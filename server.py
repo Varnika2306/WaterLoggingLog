@@ -239,13 +239,34 @@ def bias_factor():
     return round(float(pd.read_csv(f).ratio.median()), 1) if f.exists() else 1.0
 
 
+# The last successful forecasts are kept on disk (cache/ is git-ignored), so a demo still works when
+# Open-Meteo is down or the venue has no internet: the dashboard then shows the older fetch time.
+FORECAST_CACHE = config.ROOT / "cache" / "forecast_outlook.pkl"
+LIVE_HOURLY_CACHE = config.ROOT / "cache" / "live_hourly.csv"
+
+
+def fetched_label(ts):
+    """HH:MM for a forecast fetched today, '15 Dec 18:05' for an older saved one."""
+    lt = time.localtime(ts)
+    return time.strftime("%H:%M" if time.strftime("%Y%m%d", lt) == time.strftime("%Y%m%d") else "%d %b %H:%M", lt)
+
+
 def live_forecast():
     if _forecast["data"] is None or time.time() - _forecast["at"] > FORECAST_TTL_S:
         try:
             _forecast["data"] = rainfeed.forecast_outlook(pd.read_csv(config.HOTSPOTS_CSV), days=1 + len(OUTLOOK_DAYS))
             _forecast["at"] = time.time()
+            try:
+                FORECAST_CACHE.parent.mkdir(exist_ok=True)
+                pd.to_pickle({"data": _forecast["data"], "at": _forecast["at"]}, FORECAST_CACHE)
+            except OSError:
+                pass
         except Exception:
             if _forecast["data"] is not None:
+                return _forecast["data"], _forecast["at"]
+            if FORECAST_CACHE.exists():
+                saved = pd.read_pickle(FORECAST_CACHE)
+                _forecast.update(data=saved["data"], at=saved["at"])
                 return _forecast["data"], _forecast["at"]
             raise
     return _forecast["data"], _forecast["at"]
@@ -278,12 +299,25 @@ def live_hourly(cells):
     params = {"latitude": ",".join(c.split("_")[0] for c in cells), "longitude": ",".join(c.split("_")[1] for c in cells),
               "hourly": "precipitation,soil_moisture_0_to_7cm", "past_days": live_features.HISTORY_DAYS,
               "forecast_days": LIVE_DAYS, "timezone": "Asia/Kolkata"}
-    r = requests.get(LIVE_URL, params=params, timeout=60)
-    r.raise_for_status()
-    data = r.json()
-    return pd.concat(pd.DataFrame({"time": loc["hourly"]["time"], "cell": c, "mm": loc["hourly"]["precipitation"],
-                                   "sm": loc["hourly"]["soil_moisture_0_to_7cm"]})
-                     for c, loc in zip(cells, data if isinstance(data, list) else [data]))
+    try:
+        r = requests.get(LIVE_URL, params=params, timeout=30)
+        r.raise_for_status()
+        data = r.json()
+        hourly = pd.concat(pd.DataFrame({"time": loc["hourly"]["time"], "cell": c, "mm": loc["hourly"]["precipitation"],
+                                         "sm": loc["hourly"]["soil_moisture_0_to_7cm"]})
+                           for c, loc in zip(cells, data if isinstance(data, list) else [data]))
+    except Exception:
+        if not LIVE_HOURLY_CACHE.exists():
+            raise
+        _live["fetched_at"] = LIVE_HOURLY_CACHE.stat().st_mtime  # an older saved forecast
+        return pd.read_csv(LIVE_HOURLY_CACHE)
+    _live["fetched_at"] = time.time()
+    try:
+        LIVE_HOURLY_CACHE.parent.mkdir(exist_ok=True)
+        hourly.to_csv(LIVE_HOURLY_CACHE, index=False)
+    except OSError:
+        pass
+    return hourly
 
 
 def ml_live_rows():
@@ -306,9 +340,9 @@ def ml_live_rows():
             _live.update(rows=rows, at=time.time())
         except Exception:
             if _live["rows"] is not None:
-                return _live["rows"], _live["at"]
+                return _live["rows"], _live.get("fetched_at", _live["at"])
             raise
-    return _live["rows"], _live["at"]
+    return _live["rows"], _live.get("fetched_at", _live["at"])
 
 
 def hotspot_wards():
@@ -356,7 +390,7 @@ def ml_day_levels(q):
     date = rows[rows.day == day].date.iloc[0].strftime("%Y-%m-%d")
     return by_day, day, meta["n_train_positive"] / meta["n_train_rows"], {
         "source": "live", "day": day, "label": DAY_LABELS[day], "date": date, "model": "live forecast model",
-        "fetched_at": time.strftime("%H:%M", time.localtime(fetched)), "gaps_filled": _live.get("gaps_filled", 0)}
+        "fetched_at": fetched_label(fetched), "gaps_filled": _live.get("gaps_filled", 0)}
 
 
 MAX_SNAP_M = 1500  # a point farther than this from the road graph gets no honest route time
@@ -456,7 +490,7 @@ def assess(q: Query):
         outlook = {k: {h: v[k][0] * factor for h, v in fc.items()} for k in OUTLOOK_DAYS}
         peak = max(fc, key=lambda h: fc[h][0][0])
         forecast_info = {
-            "factor": factor, "fetched_at": time.strftime("%H:%M", time.localtime(fetched)),
+            "factor": factor, "fetched_at": fetched_label(fetched),
             "peak_raw_mm_h": fc[peak][0][0], "peak_hotspot": model.names[peak],
             "peak_time": fc[peak][0][1].strftime("%a %H:%M") if fc[peak][0][0] > 0 else None,
             "daily_peaks": [{"day": k, "max_mm_h": round(max(v[k][0] for v in fc.values()) * factor, 1)}
@@ -670,7 +704,7 @@ def ml_live():
               "high_false_alarm": m["high_false_alarm"]}
              for m in meta["test_metrics"] if str(m.get("rain_source", "")).startswith("forecast")]
     return {"model": "Live LightGBM: forecast rain, season, ward terrain and ward flood history",
-            "fetched_at": time.strftime("%H:%M", time.localtime(fetched)),
+            "fetched_at": fetched_label(fetched),
             "gaps_filled": _live.get("gaps_filled", 0),
             "levels": meta["risk_levels"], "skill": skill, "days": days}
 
