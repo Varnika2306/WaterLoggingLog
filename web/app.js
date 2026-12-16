@@ -724,7 +724,14 @@ function renderRoutes(d) {
         .addTo(layers.routes);
     }
   }
-  if (!options.length && usual) {
+  const unsafeOpts = d.route.unsafe_options || [];
+  if (!options.length && unsafeOpts.length) {
+    unsafeOpts.forEach((u, i) => {
+      L.polyline(u.latlon, { color: css("--red"), weight: 4, opacity: 0.85, dashArray: "8 8", lineCap: "round" })
+        .bindTooltip(`Unsafe route ${i + 1} · ${u.min} min · crosses flooding`, { sticky: true })
+        .addTo(layers.routes);
+    });
+  } else if (!options.length && usual) {
     L.polyline(usual.latlon, { color: css("--route-usual"), weight: 5, opacity: 0.9, lineCap: "round" }).addTo(layers.routes);
   }
   const pin = (cls, letter) => L.divIcon({ className: "", iconSize: [26, 26], iconAnchor: [13, 26], html: `<div class="pin ${cls}"><span>${letter}</span></div>` });
@@ -733,8 +740,9 @@ function renderRoutes(d) {
   L.marker([o.lat, o.lon], { icon: pin("a", "A"), zIndexOffset: 1000 }).bindTooltip(esc(o.name)).addTo(layers.endpoints);
   L.marker([t.lat, t.lon], { icon: pin("b", "B"), zIndexOffset: 1000 }).bindTooltip(esc(t.name)).addTo(layers.endpoints);
 
-  if (fitPending && usual && usual.latlon.length > 1) {
-    const pts = usual.latlon.concat(...options.map((o) => o.latlon));
+  const fitPts = (usual ? usual.latlon : []).concat(...options.map((o) => o.latlon), ...unsafeOpts.map((u) => u.latlon));
+  if (fitPending && fitPts.length > 1) {
+    const pts = fitPts;
     const wide = matchMedia("(min-width: 1101px)").matches;
     map.fitBounds(L.latLngBounds(pts), wide ? { paddingTopLeft: [380, 90], paddingBottomRight: [420, 40] } : { padding: [24, 24] });
     fitPending = false;
@@ -813,11 +821,20 @@ function splitHtml(route) {
 
 function renderRouteTab(d) {
   const { usual, safe } = d.route;
+  const unsafeOpts = d.route.unsafe_options || [];
+  // The server leaves out the usual route when it crosses flooding (usual_crosses_waterlogging).
+  const usualFlooded = !usual && d.route.usual_crosses_waterlogging;
   let html = "";
-  if (!usual) {
+  if (!usual && !safe && !unsafeOpts.length) {
     html = `<div class="callout bad">${ICON.bad}<div>No road route between these places.</div></div>`;
   } else if (!safe) {
-    html = `<div class="callout bad">${ICON.bad}<div><b>No dry route right now.</b><br>Every option crosses a red zone. Consider delaying the trip.</div></div>${routeCard("usual", usual)}`;
+    html = `<div class="callout bad">${ICON.bad}<div><b>No safe route right now.</b><br>Every way crosses a flood-risk area.
+      The routes below are marked unsafe; consider delaying the trip.</div></div>`
+      + unsafeOpts.map((o, i) => routeCard("usual", { ...o, crosses: o.crosses || [] }, `<span class="delta">Unsafe ${i + 1}</span>`)).join("")
+      + (usual ? routeCard("usual", usual) : "");
+  } else if (usualFlooded) {
+    html = `<div class="callout bad">${ICON.bad}<div><b>Your usual route goes through flooding.</b><br>Use the routes below; drivers are spread so the detour doesn't jam.</div></div>`
+      + splitHtml(d.route);
   } else {
     const n = usual.crosses.length;
     const z = d.route.inside_red_zone || {};

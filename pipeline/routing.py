@@ -41,6 +41,10 @@ MAX_DETOUR_KM_RATIO = 1.45   # never detour more than +45% distance (or +3 km on
 MAX_DETOUR_KM_SLACK = 3.0
 MAX_DETOUR_MIN_RATIO = 1.50  # never detour more than +50% time (or +6 min on short trips)
 MAX_DETOUR_MIN_SLACK = 6.0
+# Closure policy (see route()): trip ends are never closed, only slowed; Medium-ward Stage 1 street
+# spots are closed or only slowed. Chosen from the 19 May 2025 storm-day stress test.
+OPEN_TRIP_ENDS = True
+CLOSE_MEDIUM_WARD_STREETS = True
 FALLBACK_RED_PENALTY = 3.5   # soft-penalty cost when hard-blocking forces an unreasonable detour
 
 # Preset places for the demo (lat, lon)
@@ -268,14 +272,24 @@ class Router:
         If practical detour caps exclude all safe routes, retries without those caps."""
         s, t = self.nearest_node(*origin), self.nearest_node(*dest)
         zones = self.zones(assessed)
-        red_blocked, amber_slow = self._affected(zones)
+        red_blocked, hotspot_amber = self._affected(zones)
+        street_amber = set()
         if street:
             red_blocked = red_blocked | street["blocked"]
-            amber_slow = (amber_slow | street["slow"]) - red_blocked
-        # Both red and amber zones are excluded from every offered alternative.
-        unsafe = red_blocked | amber_slow
-        slow = amber_slow
-        blocked = unsafe
+            street_amber = set(street["slow"]) - red_blocked
+        hotspot_amber = hotspot_amber - red_blocked
+        # Closed for every offered alternative: red zones, amber hotspot zones and (when
+        # CLOSE_MEDIUM_WARD_STREETS) the Stage 1 flood-prone streets in Medium-risk wards.
+        closed = red_blocked | hotspot_amber | (street_amber if CLOSE_MEDIUM_WARD_STREETS else set())
+        slow = hotspot_amber | street_amber
+        # A trip cannot avoid the street it starts or ends on: closing those made every route to a
+        # destination next to a flagged spot "unsafe". They are slowed and still flagged instead.
+        if OPEN_TRIP_ENDS:
+            ends = set(self.g.out_edges(s, keys=True)) | set(self.g.in_edges(t, keys=True))
+            slow = slow | (closed & ends)
+            closed = closed - ends
+        unsafe = closed
+        blocked = closed
 
         h = travel_time.now_hour() if hour is None else hour
         usual = self._path(s, t, hour=h, rain_mm_h=rain_mm_h, live_times=live_times)
