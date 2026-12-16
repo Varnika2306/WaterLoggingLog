@@ -29,6 +29,10 @@ LANE_FLOW = {"motorway": 1900, "trunk": 1800, "primary": 1500, "secondary": 1200
 DEFAULT_LANES = {"motorway": 4, "trunk": 4, "primary": 4, "secondary": 2, "tertiary": 2}
 LINK_FLOW, LINK_LANES = 1200, 1
 ITERATIONS = 400
+# The max-route-share cap applies only when the busiest route is busy (v/c >= 0.7, "amber" on the map)
+# and capping keeps every used route within 10% of the equilibrium time (see _maybe_cap).
+CAP_MIN_VC = 0.7
+CAP_SLACK = 0.10
 
 
 def _kind(d):
@@ -91,9 +95,28 @@ def split(g, routes, demand, edge_t0=None, congestion_scale=1.0, max_route_share
             best = np.zeros(len(routes))
             best[np.argmin(times(shares))] = 1.0
             shares += (best - shares) / (n + 1)
-        if max_route_share < 1:
-            shares = _cap_route_shares(shares, max_route_share, times(shares))
+        if max_route_share < 1 and shares.max() > max_route_share:
+            shares = _maybe_cap(shares, max_route_share, times, inc, cap, congestible, demand)
     return shares, times(shares) / 60, all_on_first / 60
+
+
+def _maybe_cap(shares, max_route_share, times, inc, cap, congestible, demand):
+    """Apply the route-share cap only where it helps. Capping an uncongested route just sends drivers
+    to a slower road (with 50 drivers, 10 were moved to a route 10 min slower), so the cap applies only
+    when (1) the busiest route's own roads are at least CAP_MIN_VC full and (2) after capping, nobody's
+    route is more than CAP_SLACK slower than the slowest route in use at the equilibrium."""
+    busiest = int(np.argmax(shares))
+    flow = demand * shares @ inc
+    own = inc[busiest].astype(bool) & congestible
+    vc = float((flow[own] / cap[own]).max()) if own.any() else 0.0
+    if vc < CAP_MIN_VC:
+        return shares
+    eq_times = times(shares)
+    capped = _cap_route_shares(shares, max_route_share, eq_times)
+    cap_times = times(capped)
+    if cap_times[capped > 1e-9].max() > eq_times[shares > 1e-9].max() * (1 + CAP_SLACK):
+        return shares
+    return capped
 
 
 def _cap_route_shares(shares, max_route_share, route_times):
@@ -146,13 +169,17 @@ def allocate_vehicles(demand, shares):
 
 
 def route_vc(g, routes, vehicle_counts):
-    """Maximum volume/capacity ratio on each route, using assigned integer vehicles/hour."""
+    """Maximum volume/capacity ratio on each route, using assigned integer vehicles/hour.
+    Segments every route shares (around the start and end) are left out when there is more than one
+    route: they carry everyone whatever the split, so including them coloured every route, even one
+    with no vehicles, by the busiest shared street."""
     edge_flows = {}
     for route, vehicles in zip(routes, vehicle_counts):
         for edge in set(route):
             edge_flows[edge] = edge_flows.get(edge, 0) + int(vehicles)
+    shared = set.intersection(*(set(r) for r in routes)) if len(routes) > 1 else set()
     return np.array([
-        max((edge_flows[edge] / capacity(g.edges[edge]) for edge in set(route)), default=0.0)
+        max((edge_flows[edge] / capacity(g.edges[edge]) for edge in set(route) - shared), default=0.0)
         for route in routes
     ])
 
