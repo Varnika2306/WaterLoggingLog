@@ -5,6 +5,7 @@ pandas==3.1.0
 geopandas==1.2.0
 shapely==2.2.0
 pyproj==3.8.0
+rasterio==1.5.2     # server.py -> pipeline.drain_graph imports it at module level
 requests==2.34.2
 truststore==0.10.5
 osmnx==2.1.1
