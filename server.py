@@ -927,7 +927,7 @@ def navigation_step(req: NavStepRequest):
     elif req.mode == "live":
         try:
             fc, _ = live_forecast()
-            rain = {hid: d[0] for hid, d in fc.items()}
+            rain = {hid: float(d[0][0]) for hid, d in fc.items()}
         except Exception:
             rain = 0.0
     else:
