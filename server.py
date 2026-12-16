@@ -20,7 +20,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from sklearn.metrics import roc_auc_score
@@ -33,6 +33,7 @@ from pipeline.live_traffic import LiveTrafficEngine
 from pipeline.risk import DrainModel, rule_baseline
 from pipeline.routing import PLACES, Router
 from pipeline.traffic_sim import TrafficSimulator
+from mlops import drift_report, metrics as mlops_metrics, validation as mlops_validation
 
 sys.path.append(str(config.ROOT / "combined_models"))
 import live_features  # noqa: E402  same feature code as combined_models/live_model.py
@@ -129,9 +130,34 @@ async def production_middleware(request: Request, call_next):
     elif path in ("/api/meta", "/api/drains", "/api/wards"):
         response.headers.setdefault("Cache-Control", "public, max-age=300")
     if path.startswith("/api/") and path != "/api/health":
-        ms = round((time.monotonic() - t0) * 1000)
-        print(f"[api] {request.method} {path} {response.status_code} {ms}ms", flush=True)
+        dur = time.monotonic() - t0
+        mlops_metrics.observe_http(request.method, path, response.status_code, dur)
+        print(f"[api] {request.method} {path} {response.status_code} {round(dur * 1000)}ms", flush=True)
     return response
+
+
+@app.get("/metrics")
+def prometheus_metrics():
+    """Prometheus scrape endpoint for Grafana telemetry dashboards."""
+    data, content_type = mlops_metrics.render_metrics()
+    return Response(content=data, media_type=content_type)
+
+
+@app.get("/api/mlops/drift")
+def mlops_drift_status():
+    """Return latest Evidently AI data & prediction drift summary."""
+    summary = drift_report.load_latest_drift_summary()
+    if summary is None:
+        return {"status": "no_report_yet", "hint": "POST /api/mlops/drift/run or run python -m mlops.drift_report"}
+    return summary
+
+
+@app.post("/api/mlops/drift/run")
+def mlops_drift_run():
+    """Run an on-demand Evidently AI drift check against live ML ward predictions."""
+    rows, _ = ml_live_rows()
+    today_rows = rows[rows["day"] == 0] if "day" in rows.columns else rows
+    return drift_report.run_drift_check(current_df=today_rows)
 
 
 @app.get("/api/health")
@@ -297,6 +323,7 @@ def live_forecast():
             except OSError:
                 pass
         except Exception:
+            mlops_metrics.UPSTREAM_ERRORS.labels(upstream="open_meteo").inc()
             if _forecast["data"] is not None:
                 return _forecast["data"], _forecast["at"]
             if FORECAST_CACHE.exists():
@@ -363,6 +390,7 @@ def ml_live_rows():
             today = pd.Timestamp.now(tz="Asia/Kolkata").normalize().tz_localize(None)
             dates = [today + pd.Timedelta(days=k) for k in range(LIVE_DAYS)]
             hourly = live_hourly(sorted(static.cell.unique()))
+            hourly = mlops_validation.validate_live_hourly(hourly)
             _, filled = live_features.fill_gaps(hourly)  # live_rows fills them; count them for the dashboard
             rows = live_features.live_rows(hourly, static, dates)
             if rows.empty:
@@ -371,7 +399,14 @@ def ml_live_rows():
             _live["gaps_filled"] = filled
             lv = meta["risk_levels"]
             rows["level"] = live_features.risk_level(rows.prob.to_numpy(), lv["high"], lv["medium"], rows.rain_3d.to_numpy())
+            rows = mlops_validation.validate_live_predictions(rows)
             rows["day"] = (rows.date - today).dt.days
+            today_df = rows[rows["day"] == 0]
+            mlops_metrics.update_ml_ward_gauges(
+                high=int((today_df["level"] == "high").sum()),
+                medium=int((today_df["level"] == "medium").sum()),
+                low=int((today_df["level"] == "low").sum()),
+            )
             _live.update(rows=rows, at=time.time())
         except Exception:
             if _live["rows"] is not None:
@@ -899,6 +934,11 @@ def telemetry_ping(p: TelemetryPing):
 def traffic_live():
     """Live congested road segments + vehicle telemetry counts + simulator status."""
     snap = live_traffic.snapshot_for_map()
+    mlops_metrics.update_traffic_gauges(
+        real_vehicles=snap.get("real_vehicles", 0),
+        sim_vehicles=snap.get("sim_vehicles", 0),
+        congested_edges=snap.get("congested_edges", 0),
+    )
     snap["simulator"] = traffic_sim.status()
     snap["show_simulate_drive"] = SHOW_SIMULATE_DRIVE
     return snap
@@ -1008,6 +1048,11 @@ def navigation_step(req: NavStepRequest):
         last_reroute_ts=req.last_reroute_ts,
     )
     step["probe"] = probe
+    if step.get("status") == "rerouted_off_route":
+        mlops_metrics.REROUTES_TOTAL.labels(reason="off_route").inc()
+    elif step.get("recommended_switch"):
+        reason = "flood" if step["recommended_switch"].get("avoids_flood") else "jam"
+        mlops_metrics.REROUTES_TOTAL.labels(reason=reason).inc()
     return step
 
 

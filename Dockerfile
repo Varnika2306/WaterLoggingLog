@@ -22,6 +22,7 @@ RUN pip install --no-cache-dir -r requirements-server.txt
 
 COPY config.py server.py ./
 COPY pipeline/ ./pipeline/
+COPY mlops/ ./mlops/
 COPY combined_models/ ./combined_models/
 COPY data/ ./data/
 COPY outputs/ ./outputs/
