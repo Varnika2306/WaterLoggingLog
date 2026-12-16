@@ -1,0 +1,85 @@
+{
+  "title": "Bengaluru Waterlogging & Live Traffic — MLOps Telemetry",
+  "uid": "waterlogging-mlops-v1",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "API Request Rate (req/s)",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 7 },
+      "targets": [
+        { "expr": "sum by (endpoint) (rate(wl_http_requests_total[1m]))", "legendFormat": "{{endpoint}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "API p95 Latency (seconds)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(wl_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{endpoint}} p95"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Live Active Vehicles",
+      "gridPos": { "x": 0, "y": 7, "w": 6, "h": 5 },
+      "targets": [
+        { "expr": "sum(wl_live_active_vehicles)", "legendFormat": "Active Vehicles" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Congested Road Segments",
+      "gridPos": { "x": 6, "y": 7, "w": 6, "h": 5 },
+      "targets": [
+        { "expr": "wl_live_congested_edges", "legendFormat": "Congested" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "bargauge",
+      "title": "ML Flood Risk Wards (Today)",
+      "gridPos": { "x": 12, "y": 7, "w": 6, "h": 5 },
+      "targets": [
+        { "expr": "wl_ml_ward_risk_count", "legendFormat": "{{level}}" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Evidently Data Drift Share",
+      "gridPos": { "x": 18, "y": 7, "w": 6, "h": 5 },
+      "targets": [
+        { "expr": "wl_ml_drifted_columns_share", "legendFormat": "Drifted Share" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Dynamic Reroutes Triggered",
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 6 },
+      "targets": [
+        { "expr": "sum by (reason) (increase(wl_reroutes_total[15m]))", "legendFormat": "{{reason}}" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Upstream & Pandera Validation Errors",
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 6 },
+      "targets": [
+        { "expr": "sum by (upstream) (increase(wl_upstream_errors_total[15m]))", "legendFormat": "upstream: {{upstream}}" },
+        { "expr": "sum by (schema) (increase(wl_validation_failures_total[15m]))", "legendFormat": "validation: {{schema}}" }
+      ]
+    }
+  ]
+}
