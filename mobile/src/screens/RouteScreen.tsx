@@ -136,6 +136,9 @@ const TRAFFIC_STATUS_LABEL: Record<RiskStatus, string> = {
 };
 const MAX_ROUTE_SHARES = [0.5, 0.7, 0.8, 1];
 
+// Longest gap drawn as a straight dashed line between a chosen point and the route's main road.
+const ACCESS_LINE_MAX_KM = 0.15;
+
 function midpoint(latlon: [number, number][]): { latitude: number; longitude: number } | null {
   if (!latlon || latlon.length === 0) return null;
   const pt = latlon[Math.floor(latlon.length / 2)];
@@ -1111,17 +1114,28 @@ export default function RouteScreen(props: Props) {
         onPress: () => setSelectedIdx(route.idx),
       });
     });
+  // Routes run on main roads only. The gap from the chosen point to where the route joins a main
+  // road is drawn as a short dashed line only when it is short: a long straight line would cut across
+  // whatever lies between (buildings, a lake, an airport) instead of following streets.
+  const lastPt = activeCard?.latlon.length ? activeCard.latlon[activeCard.latlon.length - 1] : null;
+  const originGapKm =
+    activeCard?.latlon.length && props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
+      ? haversineKm(props.originPlace.lat, props.originPlace.lon, activeCard.latlon[0][0], activeCard.latlon[0][1])
+      : 0;
+  const destGapKm =
+    lastPt && props.destPlace.lat !== undefined && props.destPlace.lon !== undefined
+      ? haversineKm(props.destPlace.lat, props.destPlace.lon, lastPt[0], lastPt[1])
+      : 0;
+  const accessNote = [
+    originGapKm > ACCESS_LINE_MAX_KM ? `${originGapKm.toFixed(1)} km from your start` : "",
+    destGapKm > ACCESS_LINE_MAX_KM ? `${destGapKm.toFixed(1)} km from your destination` : "",
+  ].filter(Boolean).join(" and ");
   if (
     activeCard &&
     props.originPlace.lat !== undefined &&
     props.originPlace.lon !== undefined &&
-    activeCard.latlon.length > 0 &&
-    haversineKm(
-      props.originPlace.lat,
-      props.originPlace.lon,
-      activeCard.latlon[0][0],
-      activeCard.latlon[0][1],
-    ) > 0.03
+    originGapKm > 0.03 &&
+    originGapKm <= ACCESS_LINE_MAX_KM
   ) {
     mapLines.push({
       id: "origin-access",
@@ -1186,15 +1200,11 @@ export default function RouteScreen(props: Props) {
   }
   if (
     activeCard &&
+    lastPt &&
     props.destPlace.lat !== undefined &&
     props.destPlace.lon !== undefined &&
-    activeCard.latlon.length > 0 &&
-    haversineKm(
-      props.destPlace.lat,
-      props.destPlace.lon,
-      activeCard.latlon[activeCard.latlon.length - 1][0],
-      activeCard.latlon[activeCard.latlon.length - 1][1],
-    ) > 0.03
+    destGapKm > 0.03 &&
+    destGapKm <= ACCESS_LINE_MAX_KM
   ) {
     mapLines.push({
       id: "destination-access",
@@ -2238,6 +2248,11 @@ export default function RouteScreen(props: Props) {
                           <Text numberOfLines={2} style={[styles.routeCardNote, { color: rc.unsafe ? theme.red : theme.muted }]}>
                             {rc.subtitle}
                           </Text>
+                          {isSel && accessNote ? (
+                            <Text numberOfLines={2} style={[styles.routeCardNote, { color: theme.muted }]}>
+                              {`Route starts and ends on main roads: ${accessNote}. Use local streets for that part.`}
+                            </Text>
+                          ) : null}
                           {!rc.unsafe && rc.vehiclesPerHour !== undefined && (
                             <Text
                               style={[
