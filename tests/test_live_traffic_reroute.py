@@ -145,6 +145,8 @@ def test_navigation_step_offers_a_switch_around_the_jam():
     assert step["jam_ahead_min"] >= 2.0
     assert step["active_live_segments"], "the jammed segment must be flagged for the map overlay"
     assert step["recommended_switch"] is not None
+    # The drive's speed profile covers the whole active route, in order.
+    assert [tuple(e["edge"]) for e in step["speed_profile"]] == USUAL
     switch = step["recommended_switch"]
     assert switch["delta_min"] < 0
     # The switch keeps the road you are already on, then branches at B.

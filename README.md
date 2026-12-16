@@ -86,6 +86,12 @@ real (at least 3 min and 12%, with a 90 s cooldown) or when a flooded segment is
 does not flicker. The app shows it as a Switch / Keep banner and keeps the current route until the
 driver taps Switch.
 
+The simulated drive runs on the server's per-segment speed profile for the active route
+(`Router.route_profile`): each segment's own road-class cap, the hour's congestion, rain, flood and
+live penalties, so a motorway reads about 50 km/h late at night and 39 in the morning peak, while a
+tertiary road reads about 20 and 15, instead of one constant crawl. Movement is integrated from
+elapsed time with rate-limited acceleration and braking, so the marker neither steps nor stalls.
+
 Demo without traffic: `POST /api/traffic/sim` with `{"action":"inject_route","edges":[[u,v,k],...]}`
 jams a stretch of the route being shown, or `{"action":"start","n_vehicles":80}` runs a simulated
 fleet. `GET /api/traffic/live` returns the current segments and bands for the map overlay.

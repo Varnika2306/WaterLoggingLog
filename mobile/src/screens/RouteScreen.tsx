@@ -594,7 +594,7 @@ export default function RouteScreen(props: Props) {
 
     const navigationInputs = navigationInputsRef.current;
     navSessionIdRef.current = `nav-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    simCursorRef.current = { segIdx: 0, segProgressKm: 0, speedMps: 6.5 };
+    simCursorRef.current = { segIdx: 0, segProgressKm: 0, speedMps: 0 };
     if (activeCard) {
       setActiveNavRoute({ latlon: activeCard.latlon, edges: activeCard.edges ?? [] });
     }
@@ -665,16 +665,34 @@ export default function RouteScreen(props: Props) {
     };
   }, [activeGo]);
 
-  // Realistic simulated drive along activeNavRoute (obeys live congestion speeds, turns, & inertia)
+  // Simulated drive along the active route, at the speed the road itself allows.
+  // The server sends a per-segment profile (pipeline/travel_time.py: the road class's speed cap,
+  // the hour's congestion, rain, flood and live-traffic penalties), so a highway reads as a highway
+  // and a residential street as a residential street. Movement is integrated from real elapsed time
+  // with a rate-limited speed change, so it neither steps nor stalls.
+  const simGeomRef = useRef<{
+    pts: [number, number][];
+    segKm: number[];
+    cumKm: number[];
+  } | null>(null);
+  const simLastTickRef = useRef(0);
   useEffect(() => {
     if (!activeGo || !simDriving) return;
-    const tickMs = 500;
-    const dt = tickMs / 1000;
+    const tickMs = 200;
     const id = setInterval(() => {
       const route = activeNavRouteRef.current;
-      const pts = route?.latlon;
+      const pts = route?.latlon as [number, number][] | undefined;
       if (!pts || pts.length < 2) return;
 
+      if (!simGeomRef.current || simGeomRef.current.pts !== pts) {
+        const segKm = pts
+          .slice(0, -1)
+          .map((p, i) => Math.max(0.001, haversineKm(p[0], p[1], pts[i + 1][0], pts[i + 1][1])));
+        const cumKm = [0];
+        segKm.forEach((km) => cumKm.push(cumKm[cumKm.length - 1] + km));
+        simGeomRef.current = { pts, segKm, cumKm };
+      }
+      const geom = simGeomRef.current;
       const cur = simCursorRef.current;
       if (cur.segIdx >= pts.length - 1) {
         setSimDriving(false);
@@ -682,45 +700,45 @@ export default function RouteScreen(props: Props) {
         return;
       }
 
-      const pA = pts[cur.segIdx];
-      const pB = pts[cur.segIdx + 1];
-      const segKm = Math.max(0.001, haversineKm(pA[0], pA[1], pB[0], pB[1]));
+      const nowMs = Date.now();
+      const lastMs = simLastTickRef.current || nowMs - tickMs;
+      const dtS = Math.min(0.5, Math.max(0.05, (nowMs - lastMs) / 1000));
+      simLastTickRef.current = nowMs;
 
-      // Determine realistic target speed based on nearby live congestion + urban cruising
-      let targetMps = 8.4; // ~30 km/h Bengaluru clear arterial cruise
-      const curLat = pA[0] + (pB[0] - pA[0]) * Math.min(1, cur.segProgressKm / segKm);
-      const curLon = pA[1] + (pB[1] - pA[1]) * Math.min(1, cur.segProgressKm / segKm);
-
-      const liveSegs = navStepRef.current?.active_live_segments ?? [];
-      for (const ls of liveSegs) {
-        if (ls.latlon.length > 0 && haversineKm(curLat, curLon, ls.latlon[0][0], ls.latlon[0][1]) < 0.14) {
-          targetMps = ls.band === "standstill" ? 1.8 : ls.band === "red" ? 2.6 : 4.5;
-          break;
+      // Speed for the distance already driven along this route, from the server's road profile.
+      const alongKm = geom.cumKm[Math.min(cur.segIdx, geom.cumKm.length - 1)] + cur.segProgressKm;
+      const speedAtKm = (km: number): number => {
+        const profile = navStepRef.current?.speed_profile;
+        if (profile && profile.length > 0) {
+          for (const seg of profile) {
+            if (km <= seg.km_at_end + 1e-6) return Math.max(0.5, seg.mps);
+          }
+          return Math.max(0.5, profile[profile.length - 1].mps);
         }
-      }
-      // Slow slightly before sharp upcoming turns
-      if (cur.segIdx + 2 < pts.length) {
-        const b1 = bearingDeg(pA[0], pA[1], pB[0], pB[1]);
-        const b2 = bearingDeg(pB[0], pB[1], pts[cur.segIdx + 2][0], pts[cur.segIdx + 2][1]);
-        const turnDeg = Math.abs(((b2 - b1 + 540) % 360) - 180);
-        if (turnDeg > 35) targetMps = Math.min(targetMps, 4.8);
-      }
+        const step = navStepRef.current;
+        if (step?.remaining_km && step.remaining_min && step.remaining_min > 0) {
+          return Math.max(0.5, (step.remaining_km * 1000) / (step.remaining_min * 60));
+        }
+        return 8.4;
+      };
+      const targetMps = speedAtKm(alongKm);
 
-      // Smooth inertia (realistic acceleration/braking) + subtle speed variance
-      const jitter = (Math.random() - 0.5) * 0.4;
-      cur.speedMps = Math.max(1.4, cur.speedMps + (targetMps + jitter - cur.speedMps) * 0.28);
-      cur.segProgressKm += (cur.speedMps * dt) / 1000;
+      // Rate-limited acceleration and braking, so the marker does not jump between speeds.
+      const dv = targetMps - cur.speedMps;
+      const rate = dv >= 0 ? 2.0 : 3.5; // m/s^2
+      cur.speedMps = Math.max(0.8, cur.speedMps + Math.max(-rate * dtS, Math.min(rate * dtS, dv)));
 
-      while (cur.segProgressKm >= segKm && cur.segIdx < pts.length - 1) {
-        cur.segProgressKm -= segKm;
+      cur.segProgressKm += (cur.speedMps * dtS) / 1000;
+      while (cur.segIdx < geom.segKm.length && cur.segProgressKm >= geom.segKm[cur.segIdx]) {
+        cur.segProgressKm -= geom.segKm[cur.segIdx];
         cur.segIdx += 1;
-        if (cur.segIdx >= pts.length - 1) {
-          const endPt = pts[pts.length - 1];
-          setLivePos({ latitude: endPt[0], longitude: endPt[1], heading: 0, speedMps: 0 });
-          setSimDriving(false);
-          setSimSpeedKmh(0);
-          return;
-        }
+      }
+      if (cur.segIdx >= pts.length - 1) {
+        const endPt = pts[pts.length - 1];
+        setLivePos({ latitude: endPt[0], longitude: endPt[1], heading: 0, speedMps: 0 });
+        setSimDriving(false);
+        setSimSpeedKmh(0);
+        return;
       }
 
       const nA = pts[cur.segIdx];
@@ -735,7 +753,10 @@ export default function RouteScreen(props: Props) {
       setLivePos({ latitude: lat, longitude: lon, heading, speedMps: cur.speedMps });
     }, tickMs);
 
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      simLastTickRef.current = 0;
+    };
   }, [activeGo, simDriving]);
 
   // Step-by-step rolling-horizon dynamic rerouter (polls /api/navigation/step every 4s in GO mode)
