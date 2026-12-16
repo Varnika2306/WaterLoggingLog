@@ -400,6 +400,44 @@ class Router:
             coords.extend(seg if not coords else seg[1:])
         return [[round(lat, 5), round(lon, 5)] for lon, lat in coords]
 
+    def route_profile(
+        self, edges, hour=None, rain_mm_h=0.0, slow=frozenset(), heavy=frozenset(), live_times=None
+    ):
+        """How fast each segment of a route should be driven, from the road's own data.
+
+        For every segment this returns its length, the typical-traffic seconds that
+        pipeline/travel_time.py gives that road class at this hour (road-class speed cap, hourly
+        congestion, junction delay, rain, flood and live penalties all included) and the resulting
+        m/s, with a cumulative km_at_end. A simulated drive can then follow the road it is on
+        instead of one constant speed, so a highway reads as a highway and a minor road as a minor
+        road.
+        """
+        h = travel_time.now_hour() if hour is None else hour
+        out, km = [], 0.0
+        for e in edges:
+            e = tuple(e)
+            if e not in self.g.edges:
+                continue
+            d = self.g.edges[e]
+            length_m = max(1.0, float(d.get("length", 1.0)))
+            seconds = max(1.0, travel_time.edge_seconds(
+                d,
+                h,
+                rain_mm_h=rain_mm_h,
+                is_slow=(e in slow),
+                is_heavy=(e in heavy),
+                live_s=(live_times.get(e) if live_times else None),
+            ))
+            km += length_m / 1000.0
+            out.append({
+                "edge": [int(e[0]), int(e[1]), int(e[2])],
+                "length_m": round(length_m, 1),
+                "seconds": round(seconds, 1),
+                "mps": round(length_m / seconds, 2),
+                "km_at_end": round(km, 4),
+            })
+        return out
+
     def navigation_step(
         self,
         pos,
@@ -432,6 +470,17 @@ class Router:
 
         t_node = self.nearest_node(*dest)
         valid_edges = [tuple(e) for e in (active_edges or []) if tuple(e) in self.g.edges]
+        # Speed to drive each segment at, so the simulated drive follows the road it is on. Profiled
+        # over the whole route the client is driving, so the cumulative distances line up with the
+        # polyline the client moves along.
+        speed_profile = self.route_profile(
+            [tuple(e) for e in (active_edges or [])],
+            hour=h,
+            rain_mm_h=rain_mm_h,
+            slow=slow,
+            heavy=blocked,
+            live_times=live_times,
+        )
 
         # Snap current GPS position to the active route's edges
         px, py = _to_utm(pos[1], pos[0])
@@ -480,6 +529,14 @@ class Router:
                     "edges": [[int(e[0]), int(e[1]), int(e[2])] for e in primary["edges"]],
                     "latlon": [[round(a, 5), round(b, 5)] for a, b in primary["latlon"]],
                 },
+                "speed_profile": self.route_profile(
+                    [tuple(e) for e in primary["edges"]],
+                    hour=h,
+                    rain_mm_h=rain_mm_h,
+                    slow=slow,
+                    heavy=blocked,
+                    live_times=live_times,
+                ),
                 "active_live_segments": [],
                 "alternatives": alts,
                 "recommended_switch": None,
@@ -533,6 +590,7 @@ class Router:
                 "jam_ahead_min": round(jam_ahead_min, 1),
                 "flood_ahead": flood_ahead,
                 "active_live_segments": active_live_segments,
+                "speed_profile": speed_profile,
                 "alternatives": [],
                 "recommended_switch": None,
             }
@@ -622,6 +680,7 @@ class Router:
             "jam_ahead_min": round(jam_ahead_min, 1),
             "flood_ahead": flood_ahead,
             "active_live_segments": active_live_segments,
+            "speed_profile": speed_profile,
             "alternatives": alternatives,
             "recommended_switch": recommended_switch,
         }

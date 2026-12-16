@@ -289,6 +289,14 @@ export interface NavStepRequest {
   source?: "real" | "sim";
 }
 
+export interface SpeedProfileEntry {
+  edge: [number, number, number];
+  length_m: number;
+  seconds: number;
+  mps: number;
+  km_at_end: number;
+}
+
 export interface NavStepResponse {
   status: "on_route" | "reroute_suggested" | "rerouted_off_route" | "no_route";
   on_route: boolean;
@@ -307,6 +315,7 @@ export interface NavStepResponse {
     ratio: number;
     band: "amber" | "red" | "standstill";
   }[];
+  speed_profile?: SpeedProfileEntry[];
   alternatives: DynamicAlternative[];
   recommended_switch: DynamicAlternative | null;
 }

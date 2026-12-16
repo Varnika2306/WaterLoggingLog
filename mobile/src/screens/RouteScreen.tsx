@@ -722,16 +722,30 @@ export default function RouteScreen(props: Props) {
     };
   }, [activeGo]);
 
-  // Smooth, realistic simulated drive along activeNavRoute (~12.5 FPS glide, realistic Bengaluru speeds)
+  // Simulated drive along the active route, at the speed the road itself allows.
+  // The server sends a per-segment profile for the route (Router.route_profile: the road class's
+  // speed cap, the hour's congestion, junction delay, rain, flood and live-traffic penalties), so a
+  // highway reads as a highway and a minor road as a minor road. Movement is integrated from real
+  // elapsed time with rate-limited acceleration and braking, so the marker neither steps nor stalls.
+  const simGeomRef = useRef<{ pts: [number, number][]; segKm: number[]; cumKm: number[] } | null>(null);
+  const simLastTickRef = useRef(0);
   useEffect(() => {
     if (!activeGo || !simDriving) return;
     const tickMs = 80;
-    const dt = tickMs / 1000;
     const id = setInterval(() => {
       const route = activeNavRouteRef.current;
-      const pts = route?.latlon;
+      const pts = route?.latlon as [number, number][] | undefined;
       if (!pts || pts.length < 2) return;
 
+      if (!simGeomRef.current || simGeomRef.current.pts !== pts) {
+        const segKm = pts
+          .slice(0, -1)
+          .map((p, i) => Math.max(0.001, haversineKm(p[0], p[1], pts[i + 1][0], pts[i + 1][1])));
+        const cumKm = [0];
+        segKm.forEach((km) => cumKm.push(cumKm[cumKm.length - 1] + km));
+        simGeomRef.current = { pts, segKm, cumKm };
+      }
+      const geom = simGeomRef.current;
       const cur = simCursorRef.current;
       if (cur.segIdx >= pts.length - 1) {
         setSimDriving(false);
@@ -739,44 +753,57 @@ export default function RouteScreen(props: Props) {
         return;
       }
 
-      const pA = pts[cur.segIdx];
-      const pB = pts[cur.segIdx + 1];
-      const segKm = Math.max(0.001, haversineKm(pA[0], pA[1], pB[0], pB[1]));
+      const nowMs = Date.now();
+      const lastMs = simLastTickRef.current || nowMs - tickMs;
+      const dt = Math.min(0.5, Math.max(0.02, (nowMs - lastMs) / 1000));
+      simLastTickRef.current = nowMs;
 
-      // Realistic Bengaluru arterial cruise (~38-42 km/h clear, 22 km/h amber, 14 km/h red jam)
-      let targetMps = 10.8;
-      const curLat = pA[0] + (pB[0] - pA[0]) * Math.min(1, cur.segProgressKm / segKm);
-      const curLon = pA[1] + (pB[1] - pA[1]) * Math.min(1, cur.segProgressKm / segKm);
-
-      const liveSegs = navStepRef.current?.active_live_segments ?? [];
-      for (const ls of liveSegs) {
-        if (ls.latlon.length > 0 && haversineKm(curLat, curLon, ls.latlon[0][0], ls.latlon[0][1]) < 0.12) {
-          targetMps = ls.band === "standstill" ? 3.2 : ls.band === "red" ? 4.0 : 6.2;
-          break;
+      // Speed for the distance already covered on this route, from the server's road profile.
+      const alongKm = geom.cumKm[Math.min(cur.segIdx, geom.cumKm.length - 1)] + cur.segProgressKm;
+      const step = navStepRef.current;
+      const profile = step?.speed_profile;
+      let targetMps: number;
+      if (profile && profile.length > 0) {
+        targetMps = profile[profile.length - 1].mps;
+        for (const seg of profile) {
+          if (alongKm <= seg.km_at_end + 1e-6) {
+            targetMps = seg.mps;
+            break;
+          }
         }
+      } else if (step?.remaining_km && step.remaining_min && step.remaining_min > 0) {
+        targetMps = (step.remaining_km * 1000) / (step.remaining_min * 60);
+      } else {
+        targetMps = 10.8;
       }
-      // Gentle slowdown only for genuinely sharp turns (> 55 deg)
+      targetMps = Math.max(0.5, targetMps);
+
+      // Slow for genuinely sharp turns, so the car does not take a corner at highway speed.
       if (cur.segIdx + 2 < pts.length) {
+        const pA = pts[cur.segIdx];
+        const pB = pts[cur.segIdx + 1];
         const b1 = bearingDeg(pA[0], pA[1], pB[0], pB[1]);
         const b2 = bearingDeg(pB[0], pB[1], pts[cur.segIdx + 2][0], pts[cur.segIdx + 2][1]);
         const turnDeg = Math.abs(((b2 - b1 + 540) % 360) - 180);
         if (turnDeg > 55) targetMps = Math.min(targetMps, 7.5);
       }
 
-      // Smooth inertia for acceleration/braking
-      cur.speedMps = Math.max(2.5, cur.speedMps + (targetMps - cur.speedMps) * 0.12);
-      cur.segProgressKm += (cur.speedMps * dt) / 1000;
+      // Rate-limited acceleration and braking instead of a per-tick fraction of the gap.
+      const dv = targetMps - cur.speedMps;
+      const rate = dv >= 0 ? 2.0 : 3.5; // m/s^2
+      cur.speedMps = Math.max(0.8, cur.speedMps + Math.max(-rate * dt, Math.min(rate * dt, dv)));
 
-      while (cur.segProgressKm >= segKm && cur.segIdx < pts.length - 1) {
-        cur.segProgressKm -= segKm;
+      cur.segProgressKm += (cur.speedMps * dt) / 1000;
+      while (cur.segIdx < geom.segKm.length && cur.segProgressKm >= geom.segKm[cur.segIdx]) {
+        cur.segProgressKm -= geom.segKm[cur.segIdx];
         cur.segIdx += 1;
-        if (cur.segIdx >= pts.length - 1) {
-          const endPt = pts[pts.length - 1];
-          setLivePos({ latitude: endPt[0], longitude: endPt[1], heading: cur.heading, speedMps: 0 });
-          setSimDriving(false);
-          setSimSpeedKmh(0);
-          return;
-        }
+      }
+      if (cur.segIdx >= pts.length - 1) {
+        const endPt = pts[pts.length - 1];
+        setLivePos({ latitude: endPt[0], longitude: endPt[1], heading: cur.heading, speedMps: 0 });
+        setSimDriving(false);
+        setSimSpeedKmh(0);
+        return;
       }
 
       const nA = pts[cur.segIdx];
@@ -787,7 +814,6 @@ export default function RouteScreen(props: Props) {
       const lon = nA[1] + (nB[1] - nA[1]) * frac;
       const rawHeading = bearingDeg(nA[0], nA[1], nB[0], nB[1]);
       cur.heading = lerpAngle(cur.heading, rawHeading, 0.22);
-
       setSimSpeedKmh(Math.round(cur.speedMps * 3.6));
       setLivePos({ latitude: lat, longitude: lon, heading: cur.heading, speedMps: cur.speedMps });
     }, tickMs);
