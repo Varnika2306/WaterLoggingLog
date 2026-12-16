@@ -25,15 +25,18 @@ COPY pipeline/ ./pipeline/
 COPY combined_models/ ./combined_models/
 COPY data/ ./data/
 COPY outputs/ ./outputs/
-COPY export/ ./export/
 COPY web/ ./web/
 COPY --from=web-builder /app/mobile/dist ./mobile/dist
 
-ENV HOST=0.0.0.0
-ENV PORT=8000
-EXPOSE 8000
+# Hugging Face Spaces runs containers as non-root (uid 1000); ensure cache/data dirs are writable.
+RUN mkdir -p /app/data/processed /app/data/raw /app/cache \
+ && chmod -R 777 /app/data /app/cache /app/outputs
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+ENV HOST=0.0.0.0
+ENV PORT=7860
+EXPOSE 7860
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
   CMD curl -fsS http://127.0.0.1:${PORT}/api/health || exit 1
 
 CMD ["sh", "-c", "python server.py"]

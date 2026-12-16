@@ -1,3 +1,13 @@
+---
+title: Bengaluru Waterlogging Early-Warning
+emoji: 🌧️
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Waterlogging Risk Modeling & Prototype Routing for Bengaluru
 
 EL Phase-I/II, SDG 9, RVCE. This repo holds a **retrospective two-stage flood-risk modeling pipeline** trained on real OpenCity BBMP/KSRSAC records (Stage 1 GraphSAGE terrain-susceptibility map + Stage 2 LightGBM ward-day complaint model in `combined_models/`), alongside a **prototype hydraulic drain-graph dashboard with flood-aware routing** (`server.py`, `web/`).

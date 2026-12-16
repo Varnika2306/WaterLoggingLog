@@ -4,9 +4,12 @@ import {
   AssessResponse,
   GeoResult,
   HealthResponse,
+  LiveTrafficResponse,
   MetaResponse,
   MlLiveResponse,
   MlReplayResponse,
+  NavStepRequest,
+  NavStepResponse,
 } from "./types";
 
 const ENV_API_URL =
@@ -162,4 +165,32 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function fetchLiveTraffic(baseUrl: string): Promise<LiveTrafficResponse> {
+  return requestJson<LiveTrafficResponse>(`${cleanUrl(baseUrl)}/api/traffic/live`, undefined, 10000);
+}
+
+export function controlTrafficSim(
+  baseUrl: string,
+  payload: {
+    action: "start" | "stop" | "inject_preset" | "inject_route" | "clear";
+    n_vehicles?: number;
+    preset?: string;
+    edges?: [number, number, number][];
+    speed_kmh?: number;
+    label?: string;
+  },
+): Promise<any> {
+  return requestJson<any>(`${cleanUrl(baseUrl)}/api/traffic/sim`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }, 15000);
+}
+
+export function postNavigationStep(baseUrl: string, payload: NavStepRequest): Promise<NavStepResponse> {
+  return requestJson<NavStepResponse>(`${cleanUrl(baseUrl)}/api/navigation/step`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }, 15000);
 }

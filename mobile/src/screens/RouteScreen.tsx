@@ -29,10 +29,28 @@ import type {
   MapPoint,
   MapRegion,
 } from "../components/MapCanvas.types";
-import { fetchGeocode, fetchReverseGeocode, haversineKm } from "../api";
 import {
-  AssessMode, AssessResponse, CulvertOption, GeoResult, Place, RouteOption, SelectedPlace,
-  RiskStatus, TrafficLevel, TrafficPeriod,
+  controlTrafficSim,
+  fetchGeocode,
+  fetchLiveTraffic,
+  fetchReverseGeocode,
+  haversineKm,
+  postNavigationStep,
+} from "../api";
+import {
+  AssessMode,
+  AssessResponse,
+  CulvertOption,
+  DynamicAlternative,
+  GeoResult,
+  LiveTrafficResponse,
+  NavStepResponse,
+  Place,
+  RiskStatus,
+  RouteOption,
+  SelectedPlace,
+  TrafficLevel,
+  TrafficPeriod,
 } from "../types";
 import { ThemePalette } from "../theme";
 
@@ -124,6 +142,15 @@ function midpoint(latlon: [number, number][]): { latitude: number; longitude: nu
   return { latitude: pt[0], longitude: pt[1] };
 }
 
+function bearingDeg(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const p1 = (lat1 * Math.PI) / 180;
+  const p2 = (lat2 * Math.PI) / 180;
+  const y = Math.sin(dLon) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dLon);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
 /**
  * Remaining distance (km) along the route polyline from the user's live GPS
  * position to the destination. Returns null if the user is > 0.5 km away from
@@ -208,7 +235,44 @@ export default function RouteScreen(props: Props) {
   const [activeGo, setActiveGo] = useState(false);
   const activeGoRef = useRef(false);
   const [followUser, setFollowUser] = useState(true);
-  const [livePos, setLivePos] = useState<{ latitude: number; longitude: number; heading: number } | null>(null);
+  const [livePos, setLivePos] = useState<{
+    latitude: number;
+    longitude: number;
+    heading: number;
+    speedMps?: number;
+  } | null>(null);
+  const [showLiveTraffic, setShowLiveTraffic] = useState(true);
+  const [liveTraffic, setLiveTraffic] = useState<LiveTrafficResponse | null>(null);
+  const [simRunning, setSimRunning] = useState(false);
+  const [activeNavRoute, setActiveNavRoute] = useState<{
+    latlon: [number, number][];
+    edges: [number, number, number][];
+  } | null>(null);
+  const [navStep, setNavStep] = useState<NavStepResponse | null>(null);
+  const [dismissedSwitchId, setDismissedSwitchId] = useState<string | null>(null);
+  const [lastRerouteTs, setLastRerouteTs] = useState(0);
+  const [simDriving, setSimDriving] = useState(false);
+  const [simSpeedKmh, setSimSpeedKmh] = useState(0);
+  const navSessionIdRef = useRef("");  // set in beginNavigation, one id per trip
+  const simCursorRef = useRef<{ segIdx: number; segProgressKm: number; speedMps: number }>({
+    segIdx: 0,
+    segProgressKm: 0,
+    speedMps: 6.5,
+  });
+  const livePosRef = useRef(livePos);
+  const activeNavRouteRef = useRef(activeNavRoute);
+  const navStepRef = useRef(navStep);
+  const liveTrafficRef = useRef(liveTraffic);
+  // The GPS callback is created once per trip: it reads simDriving through a ref, or turning on the
+  // simulated drive mid-trip would not stop real GPS fixes from moving the car back.
+  const simDrivingRef = useRef(simDriving);
+  useEffect(() => {
+    livePosRef.current = livePos;
+    activeNavRouteRef.current = activeNavRoute;
+    navStepRef.current = navStep;
+    liveTrafficRef.current = liveTraffic;
+    simDrivingRef.current = simDriving;
+  }, [livePos, activeNavRoute, navStep, liveTraffic, simDriving]);
   const lastReroutePosition = useRef<{ latitude: number; longitude: number } | null>(null);
 
   useEffect(() => {
@@ -507,6 +571,64 @@ export default function RouteScreen(props: Props) {
     };
   }, [props.onNavigationLocation, props.originPlace, safe]);
 
+  // Poll live crowdsourced traffic segments every 8s when layer is active
+  const refreshLiveTraffic = async () => {
+    try {
+      const snap = await fetchLiveTraffic(props.baseUrl);
+      setLiveTraffic(snap);
+      if (snap.simulator) setSimRunning(snap.simulator.running);
+    } catch {
+      // Ignore transient offline polls
+    }
+  };
+
+  useEffect(() => {
+    if (!showLiveTraffic) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const snap = await fetchLiveTraffic(props.baseUrl);
+        if (cancelled) return;
+        setLiveTraffic(snap);
+        if (snap.simulator) setSimRunning(snap.simulator.running);
+      } catch {
+        // Ignore transient offline polls
+      }
+    };
+    const first = setTimeout(poll, 0);
+    const id = setInterval(poll, 8000);
+    return () => {
+      cancelled = true;
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [showLiveTraffic, props.baseUrl]);
+
+  // Switch active route seamlessly to a dynamic branch-ahead alternative
+  const handleSwitchToAlternative = useCallback((alt: DynamicAlternative) => {
+    const pos = livePosRef.current;
+    let bestIdx = 0;
+    if (pos && alt.latlon.length > 1) {
+      let bestD = Infinity;
+      for (let i = 0; i < alt.latlon.length; i++) {
+        const d = haversineKm(pos.latitude, pos.longitude, alt.latlon[i][0], alt.latlon[i][1]);
+        if (d < bestD) {
+          bestD = d;
+          bestIdx = i;
+        }
+      }
+    }
+    simCursorRef.current = {
+      segIdx: Math.min(bestIdx, Math.max(0, alt.latlon.length - 2)),
+      segProgressKm: 0,
+      speedMps: simCursorRef.current.speedMps,
+    };
+    setActiveNavRoute({ latlon: alt.latlon, edges: alt.edges });
+    setLastRerouteTs(Date.now() / 1000);
+    setDismissedSwitchId(null);
+    setNavStep((prev) => (prev ? { ...prev, recommended_switch: null } : prev));
+  }, []);
+
   // Start / stop real-time GPS tracking when GO navigation is active
   useEffect(() => {
     if (!activeGo) return;
@@ -519,6 +641,10 @@ export default function RouteScreen(props: Props) {
         : navigationInputs.safe && navigationInputs.safe.latlon.length > 0
         ? { latitude: navigationInputs.safe.latlon[0][0], longitude: navigationInputs.safe.latlon[0][1] }
         : null;
+
+    // One anonymous id per trip for the live-traffic engine (start position and camera are set by
+    // beginNavigation).
+    navSessionIdRef.current = `nav-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     let sub: Location.LocationSubscription | null = null;
     let cancelled = false;
@@ -534,11 +660,12 @@ export default function RouteScreen(props: Props) {
             distanceInterval: 5,
           },
           (loc) => {
-            if (cancelled) return;
+            if (cancelled || simDrivingRef.current) return;
             const next = {
               latitude: loc.coords.latitude,
               longitude: loc.coords.longitude,
               heading: loc.coords.heading ?? 0,
+              speedMps: loc.coords.speed !== null && loc.coords.speed >= 0 ? loc.coords.speed : undefined,
             };
             const nearSource =
               !srcCoord ||
@@ -546,17 +673,8 @@ export default function RouteScreen(props: Props) {
             if (trackingStarted || nearSource) {
               trackingStarted = true;
               setLivePos(next);
-              const previous = lastReroutePosition.current;
-              if (!previous || haversineKm(previous.latitude, previous.longitude, next.latitude, next.longitude) >= 0.15) {
-                lastReroutePosition.current = {
-                  latitude: next.latitude,
-                  longitude: next.longitude,
-                };
-                navigationInputsRef.current.onNavigationLocation({
-                  latitude: next.latitude,
-                  longitude: next.longitude,
-                });
-              }
+              // In-trip re-planning is done by the server rerouter (/api/navigation/step, below), which
+              // keeps this route and offers Switch / Keep; it is not re-planned from scratch every 150 m.
             }
           }
         );
@@ -570,6 +688,130 @@ export default function RouteScreen(props: Props) {
       sub?.remove();
     };
   }, [activeGo]);
+
+  // Realistic simulated drive along activeNavRoute (obeys live congestion speeds, turns, & inertia)
+  useEffect(() => {
+    if (!activeGo || !simDriving) return;
+    const tickMs = 500;
+    const dt = tickMs / 1000;
+    const id = setInterval(() => {
+      const route = activeNavRouteRef.current;
+      const pts = route?.latlon;
+      if (!pts || pts.length < 2) return;
+
+      const cur = simCursorRef.current;
+      if (cur.segIdx >= pts.length - 1) {
+        setSimDriving(false);
+        setSimSpeedKmh(0);
+        return;
+      }
+
+      const pA = pts[cur.segIdx];
+      const pB = pts[cur.segIdx + 1];
+      const segKm = Math.max(0.001, haversineKm(pA[0], pA[1], pB[0], pB[1]));
+
+      // Determine realistic target speed based on nearby live congestion + urban cruising
+      let targetMps = 8.4; // ~30 km/h Bengaluru clear arterial cruise
+      const curLat = pA[0] + (pB[0] - pA[0]) * Math.min(1, cur.segProgressKm / segKm);
+      const curLon = pA[1] + (pB[1] - pA[1]) * Math.min(1, cur.segProgressKm / segKm);
+
+      const liveSegs = navStepRef.current?.active_live_segments ?? [];
+      for (const ls of liveSegs) {
+        if (ls.latlon.length > 0 && haversineKm(curLat, curLon, ls.latlon[0][0], ls.latlon[0][1]) < 0.14) {
+          targetMps = ls.band === "standstill" ? 1.8 : ls.band === "red" ? 2.6 : 4.5;
+          break;
+        }
+      }
+      // Slow slightly before sharp upcoming turns
+      if (cur.segIdx + 2 < pts.length) {
+        const b1 = bearingDeg(pA[0], pA[1], pB[0], pB[1]);
+        const b2 = bearingDeg(pB[0], pB[1], pts[cur.segIdx + 2][0], pts[cur.segIdx + 2][1]);
+        const turnDeg = Math.abs(((b2 - b1 + 540) % 360) - 180);
+        if (turnDeg > 35) targetMps = Math.min(targetMps, 4.8);
+      }
+
+      // Smooth inertia (realistic acceleration/braking) + subtle speed variance
+      const jitter = (Math.random() - 0.5) * 0.4;
+      cur.speedMps = Math.max(1.4, cur.speedMps + (targetMps + jitter - cur.speedMps) * 0.28);
+      cur.segProgressKm += (cur.speedMps * dt) / 1000;
+
+      while (cur.segProgressKm >= segKm && cur.segIdx < pts.length - 1) {
+        cur.segProgressKm -= segKm;
+        cur.segIdx += 1;
+        if (cur.segIdx >= pts.length - 1) {
+          const endPt = pts[pts.length - 1];
+          setLivePos({ latitude: endPt[0], longitude: endPt[1], heading: 0, speedMps: 0 });
+          setSimDriving(false);
+          setSimSpeedKmh(0);
+          return;
+        }
+      }
+
+      const nA = pts[cur.segIdx];
+      const nB = pts[Math.min(cur.segIdx + 1, pts.length - 1)];
+      const nSegKm = Math.max(0.001, haversineKm(nA[0], nA[1], nB[0], nB[1]));
+      const frac = Math.min(1, cur.segProgressKm / nSegKm);
+      const lat = nA[0] + (nB[0] - nA[0]) * frac;
+      const lon = nA[1] + (nB[1] - nA[1]) * frac;
+      const heading = bearingDeg(nA[0], nA[1], nB[0], nB[1]);
+
+      setSimSpeedKmh(Math.round(cur.speedMps * 3.6));
+      setLivePos({ latitude: lat, longitude: lon, heading, speedMps: cur.speedMps });
+    }, tickMs);
+
+    return () => clearInterval(id);
+  }, [activeGo, simDriving]);
+
+  // Step-by-step rolling-horizon dynamic rerouter (polls /api/navigation/step every 4s in GO mode)
+  useEffect(() => {
+    if (!activeGo) return;
+    let cancelled = false;
+
+    const runStep = async () => {
+      const pos = livePosRef.current;
+      const navRoute = activeNavRouteRef.current;
+      const destLat = props.destPlace.lat ?? navRoute?.latlon[navRoute.latlon.length - 1]?.[0];
+      const destLon = props.destPlace.lon ?? navRoute?.latlon[navRoute.latlon.length - 1]?.[1];
+      if (!pos || !navRoute || destLat === undefined || destLon === undefined) return;
+      try {
+        const res = await postNavigationStep(props.baseUrl, {
+          session_id: navSessionIdRef.current,
+          lat: pos.latitude,
+          lon: pos.longitude,
+          speed_mps: pos.speedMps,
+          heading_deg: pos.heading,
+          accuracy_m: 8,
+          dest_coords: [destLat, destLon],
+          active_route_edges: navRoute.edges,
+          mode: props.mode,
+          risk_source: "ml",
+          ml_day: props.mlDay,
+          rain_today: props.rainToday,
+          blockage: props.blockage,
+          last_reroute_ts: lastRerouteTs,
+          source: simDriving ? "sim" : "real",
+        });
+        if (cancelled) return;
+        setNavStep(res);
+        if (res.status === "rerouted_off_route" && res.active_route) {
+          setActiveNavRoute(res.active_route);
+          setLastRerouteTs(Date.now() / 1000);
+        }
+      } catch {
+        // Keep last good navigation step on transient network errors
+      }
+    };
+
+    runStep();
+    const id = setInterval(runStep, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [
+    activeGo, props.baseUrl, props.mode, props.mlDay, props.rainToday, props.blockage, props.destPlace.lat,
+    props.destPlace.lon, lastRerouteTs, simDriving,
+  ]);
 
   // Smoothly follow livePos while followUser is enabled during active GO navigation
   useEffect(() => {
@@ -679,10 +921,20 @@ export default function RouteScreen(props: Props) {
     setActiveGo(false);
     setLivePos(null);
     setFollowUser(true);
+    setActiveNavRoute(null);
+    setNavStep(null);
+    setDismissedSwitchId(null);
+    setSimDriving(false);
+    setSimSpeedKmh(0);
     lastReroutePosition.current = null;
   };
 
-  const beginNavigation = (routeIndex: number) => {
+  const beginNavigation = (route: { idx: number; latlon: [number, number][]; edges?: [number, number, number][] }) => {
+    const routeIndex = route.idx;
+    simCursorRef.current = { segIdx: 0, segProgressKm: 0, speedMps: 6.5 };
+    setActiveNavRoute({ latlon: route.latlon, edges: route.edges ?? [] });
+    setNavStep(null);
+    setDismissedSwitchId(null);
     const source =
       props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
         ? { latitude: props.originPlace.lat, longitude: props.originPlace.lon }
@@ -716,6 +968,7 @@ export default function RouteScreen(props: Props) {
     badge?: string;
     unsafe?: boolean;
     latlon: [number, number][];
+    edges?: [number, number, number][];
   }[] =
     displayOptions.length > 0
       ? displayOptions.map((opt, idx) => {
@@ -756,6 +1009,7 @@ export default function RouteScreen(props: Props) {
               ? "Extended safe detour"
               : "Safest route",
             latlon: opt.latlon,
+            edges: opt.edges,
           };
         })
       : usual && !usualCrossesWaterlogging
@@ -780,6 +1034,7 @@ export default function RouteScreen(props: Props) {
               }`,
               badge: "Your preferred route",
               latlon: usual.latlon,
+              edges: clearOpt?.edges ?? usual.edges,
             },
           ];
         })()
@@ -845,6 +1100,7 @@ export default function RouteScreen(props: Props) {
     .forEach((route) => {
       const assigned = (route.vehiclesPerHour ?? 0) > 0;
       const selected = route.idx === selectedRouteIdx;
+      if (activeGo && selected) return;
       mapLines.push({
         id: `alternative-${route.key}`,
         coordinates: route.latlon.map(toMapPoint),
@@ -876,6 +1132,56 @@ export default function RouteScreen(props: Props) {
       color: selectedRouteColor,
       width: 4,
       dashPattern: [4, 6],
+    });
+  }
+  if (showLiveTraffic && liveTraffic?.segments?.length) {
+    liveTraffic.segments.forEach((seg, idx) => {
+      const segColor =
+        seg.band === "standstill"
+          ? "#991b1b"
+          : seg.band === "red"
+          ? theme.red
+          : theme.amber;
+      mapLines.push({
+        id: `live-traffic-${idx}`,
+        coordinates: seg.latlon.map(toMapPoint),
+        color: segColor,
+        width: 4,
+        opacity: 0.78,
+      });
+    });
+  }
+  const displayActiveLatlon = activeGo && activeNavRoute ? activeNavRoute.latlon : activeCard?.latlon;
+  if (activeGo && navStep?.alternatives?.length) {
+    // eslint-disable-next-line react-hooks/refs -- onPress runs only when the line is tapped, never during render
+    navStep.alternatives.forEach((alt) => {
+      mapLines.push({
+        id: `dyn-alt-${alt.id}`,
+        coordinates: alt.latlon.map(toMapPoint),
+        color: theme.routeAlt,
+        width: 5,
+        opacity: 0.72,
+        onPress: () => handleSwitchToAlternative(alt),
+      });
+    });
+  }
+  if (activeGo && activeCard && displayActiveLatlon) {
+    mapLines.push({
+      id: `selected-${activeCard.key}`,
+      coordinates: displayActiveLatlon.map(toMapPoint),
+      color: theme.routeSelected,
+      width: activeGo ? 7 : 6,
+    });
+  }
+  if (activeGo && navStep?.active_live_segments?.length) {
+    navStep.active_live_segments.forEach((seg, idx) => {
+      mapLines.push({
+        id: `active-jam-${idx}`,
+        coordinates: seg.latlon.map(toMapPoint),
+        color: seg.band === "standstill" ? "#991b1b" : seg.band === "red" ? theme.red : theme.amber,
+        width: 7,
+        opacity: 0.95,
+      });
     });
   }
   if (
@@ -925,6 +1231,29 @@ export default function RouteScreen(props: Props) {
               textColor: selected ? "#fff" : theme.text,
               borderColor: routeTrafficColor(route),
               onPress: () => setSelectedIdx(route.idx),
+            },
+          ];
+        })
+      : !pinTarget && activeGo && navStep?.alternatives?.length
+      ? navStep.alternatives.flatMap((alt) => {
+          const point = midpoint(alt.latlon);
+          if (!point) return [];
+          const faster = alt.delta_min < -0.5;
+          const deltaLabel =
+            Math.abs(alt.delta_min) < 1
+              ? "Similar"
+              : `${alt.delta_min > 0 ? "+" : ""}${Math.round(alt.delta_min)} min`;
+          return [
+            {
+              id: `dyn-bubble-${alt.id}`,
+              coordinate: point,
+              minutes: Math.max(1, Math.round(alt.remaining_min)),
+              label: alt.avoids_flood ? "Dry detour" : deltaLabel,
+              selected: faster || Boolean(alt.avoids_flood),
+              color: faster || alt.avoids_flood ? theme.goGreen : theme.surface,
+              textColor: faster || alt.avoids_flood ? "#fff" : theme.text,
+              borderColor: theme.border,
+              onPress: () => handleSwitchToAlternative(alt),
             },
           ];
         })
@@ -1138,6 +1467,27 @@ export default function RouteScreen(props: Props) {
               </View>
               <View style={[styles.hairline, { backgroundColor: theme.border }]} />
               <View style={styles.layerRow}>
+                <Text style={[styles.layerTxt, { color: theme.text }]}>Live traffic</Text>
+                <Switch value={showLiveTraffic} onValueChange={setShowLiveTraffic} />
+              </View>
+              <View style={[styles.hairline, { backgroundColor: theme.border }]} />
+              <View style={styles.layerRow}>
+                <Text style={[styles.layerTxt, { color: theme.text }]}>Fleet simulator</Text>
+                <Switch
+                  value={simRunning}
+                  onValueChange={async (v) => {
+                    setSimRunning(v);
+                    try {
+                      await controlTrafficSim(props.baseUrl, { action: v ? "start" : "stop", n_vehicles: 80 });
+                      await refreshLiveTraffic();
+                    } catch {
+                      setSimRunning(!v);
+                    }
+                  }}
+                />
+              </View>
+              <View style={[styles.hairline, { backgroundColor: theme.border }]} />
+              <View style={styles.layerRow}>
                 <Text style={[styles.layerTxt, { color: theme.text }]}>Dark map</Text>
                 <Switch value={props.darkMode} onValueChange={props.onToggleDarkMode} />
               </View>
@@ -1264,97 +1614,154 @@ export default function RouteScreen(props: Props) {
           </GlassSurface>
         </View>
       )}
+      {/* Active Navigation Mini-Bar (Apple HIG: ≥44pt touch targets, Switch/Keep reroute banner, Realistic Sim Drive) */}
       {!pinTarget && activeGo && activeCard && (
         <View style={[styles.sheetAnchor, wideLayout && styles.wideDirectionsAnchor]}>
-          {!followUser && livePos && (
+          {/* Non-blocking Frosted-Glass Switch / Keep Reroute Banner */}
+          {navStep?.recommended_switch &&
+            navStep.recommended_switch.id !== dismissedSwitchId && (
+              <GlassSurface theme={theme} style={styles.rerouteBanner}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.rerouteTitle, { color: theme.text }]}>
+                    {navStep.recommended_switch.avoids_flood
+                      ? "Flooded road ahead · Detour ready"
+                      : `Faster route · Save ${Math.max(1, Math.round(Math.abs(navStep.recommended_switch.delta_min)))} min`}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.rerouteSub, { color: theme.muted }]}>
+                    {navStep.recommended_switch.reason} · {navStep.recommended_switch.remaining_km.toFixed(1)} km
+                  </Text>
+                </View>
+                <View style={styles.rerouteActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Keep current route"
+                    onPress={() => {
+                      setDismissedSwitchId(navStep.recommended_switch?.id ?? null);
+                      setLastRerouteTs(Date.now() / 1000);
+                    }}
+                    style={[styles.keepBtn, { backgroundColor: theme.insetBg }]}
+                  >
+                    <Text style={[styles.keepBtnTxt, { color: theme.text }]}>Keep</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Switch to faster alternative route"
+                    onPress={() =>
+                      navStep.recommended_switch &&
+                      handleSwitchToAlternative(navStep.recommended_switch)
+                    }
+                    style={[styles.switchBtn, { backgroundColor: theme.goGreen }]}
+                  >
+                    <Text style={styles.switchBtnTxt}>Switch</Text>
+                  </Pressable>
+                </View>
+              </GlassSurface>
+            )}
+
+          {/* Quick GO Action Pills: Re-center, Realistic Simulated Drive, Inject Jam Ahead */}
+          <View style={styles.goPillsRow}>
+            {!followUser && livePos && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Re-center map on live location"
+                onPress={() => {
+                  setFollowUser(true);
+                  focusCameraOnPoint(livePos.latitude, livePos.longitude, livePos.heading);
+                }}
+              >
+                <GlassSurface theme={theme} style={styles.recenterPill}>
+                  <Ionicons name="navigate" size={16} color={theme.accent} />
+                  <Text style={[styles.recenterTxt, { color: theme.accent }]}>Re-center</Text>
+                </GlassSurface>
+              </Pressable>
+            )}
+
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Re-center map on live location"
-              onPress={() => {
-                setFollowUser(true);
-                focusCameraOnPoint(livePos.latitude, livePos.longitude, livePos.heading);
-              }}
-              style={styles.recenterAnchor}
+              accessibilityLabel={simDriving ? "Pause simulated drive" : "Start realistic simulated drive"}
+              onPress={() => setSimDriving((v) => !v)}
             >
               <GlassSurface theme={theme} style={styles.recenterPill}>
-                <Ionicons name="navigate" size={16} color={theme.accent} />
-                <Text style={[styles.recenterTxt, { color: theme.accent }]}>Re-center</Text>
+                <Ionicons
+                  name={simDriving ? "pause" : "car-sport-outline"}
+                  size={16}
+                  color={simDriving ? theme.amber : theme.accent}
+                />
+                <Text style={[styles.recenterTxt, { color: simDriving ? theme.amber : theme.accent }]}>
+                  {simDriving ? `Sim ${simSpeedKmh} km/h` : "Simulate drive"}
+                </Text>
               </GlassSurface>
             </Pressable>
-          )}
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Inject simulated live jam ahead on current route"
+              onPress={async () => {
+                const edges = activeNavRoute?.edges ?? activeCard.edges ?? [];
+                if (edges.length < 4) return;
+                const start = Math.max(1, Math.floor(edges.length * 0.25));
+                const end = Math.min(edges.length, Math.max(start + 3, Math.floor(edges.length * 0.6)));
+                try {
+                  await controlTrafficSim(props.baseUrl, {
+                    action: "inject_route",
+                    edges: edges.slice(start, end),
+                    speed_kmh: 5.0,
+                    label: "Live Jam Ahead",
+                  });
+                  await refreshLiveTraffic();
+                  setLastRerouteTs(0); // Allow immediate reroute suggestion for the newly injected jam
+                } catch {
+                  // Ignore errors
+                }
+              }}
+            >
+              <GlassSurface theme={theme} style={styles.recenterPill}>
+                <Ionicons name="warning-outline" size={16} color={theme.red} />
+                <Text style={[styles.recenterTxt, { color: theme.red }]}>Jam ahead</Text>
+              </GlassSurface>
+            </Pressable>
+          </View>
+
           <GlassSurface theme={theme} style={styles.goBar}>
-            <View style={{ flex: 1, gap: 8 }}>
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
-                {(() => {
-                  const remKm = livePos ? remainingRouteKm(activeCard.latlon, livePos) : null;
-                  const hasLiveProgress = remKm !== null && activeCard.km > 0;
-                  const liveMin = hasLiveProgress
-                    ? remKm < 0.08
-                      ? 0
-                      : Math.max(1, Math.round(activeCard.min * Math.min(1, remKm / activeCard.km)))
-                    : activeCard.min;
-                  return (
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.goMin, { color: activeCard.unsafe ? theme.red : theme.text }]}>
-                        {activeCard.unsafe ? "UNSAFE ROUTE · " : ""}
-                        {hasLiveProgress && liveMin === 0 ? "Arrived" : `${liveMin} min`}
-                      </Text>
-                      <Text numberOfLines={1} style={[styles.goMeta, { color: theme.muted }]}>
-                        {hasLiveProgress ? `${remKm.toFixed(1)} km left` : `${activeCard.km} km`}
-                        {activeCard.fuelInr ? ` · ~₹${activeCard.fuelInr} fuel` : ""}
-                      </Text>
-                      <Text numberOfLines={1} style={[styles.goSub, { color: activeCard.unsafe ? theme.red : theme.muted }]}>
-                        {activeCard.subtitle}
-                      </Text>
-                    </View>
-                  );
-                })()}
-              </View>
-              {routeCards.length > 1 && (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ alignItems: "center", gap: 6 }}
-                >
-                  {routeCards.map((route) => {
-                    const selected = route.idx === selectedRouteIdx;
-                    return (
-                      <Pressable
-                        key={`nav-${route.key}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${route.unsafe ? "Select unsafe route" : "Select route"} ${route.idx + 1}, ${route.min} minutes${
-                          route.vehiclesPerHour !== undefined ? `, ${route.vehiclesPerHour} vehicles per hour` : ""
-                        }`}
-                        accessibilityState={{ selected }}
-                        onPress={() => setSelectedIdx(route.idx)}
-                        style={[
-                          styles.navRouteChip,
-                          {
-                            backgroundColor: selected
-                              ? route.unsafe
-                                ? theme.red
-                                : theme.accent
-                              : theme.insetBg,
-                            borderColor: selected
-                              ? route.unsafe
-                                ? theme.red
-                                : theme.accent
-                              : theme.border,
-                          },
-                        ]}
-                      >
-                        <Text style={{ color: selected ? "#fff" : theme.text, fontSize: 12, fontWeight: "700" }}>
-                          {`${route.unsafe ? "Unsafe" : "Route"} ${route.idx + 1} · ${route.min}m${
-                            route.vehiclesPerHour !== undefined ? ` · ${route.vehiclesPerHour.toLocaleString("en-IN")}/h` : ""
-                          }`}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                  {props.loading && <ActivityIndicator size="small" color={theme.accent} />}
-                </ScrollView>
-              )}
-            </View>
+            {(() => {
+              const activeLatlon = activeNavRoute?.latlon ?? activeCard.latlon;
+              const remKmFallback = livePos ? remainingRouteKm(activeLatlon, livePos) : null;
+              const remKm =
+                navStep?.remaining_km !== undefined
+                  ? navStep.remaining_km
+                  : remKmFallback !== null
+                  ? remKmFallback
+                  : activeCard.km;
+              const liveMin =
+                navStep?.remaining_min !== undefined
+                  ? remKm < 0.08
+                    ? 0
+                    : Math.max(1, Math.round(navStep.remaining_min))
+                  : remKmFallback !== null && activeCard.km > 0
+                  ? remKmFallback < 0.08
+                    ? 0
+                    : Math.max(1, Math.round(activeCard.min * Math.min(1, remKmFallback / activeCard.km)))
+                  : activeCard.min;
+              const altCount = navStep?.alternatives?.length ?? 0;
+              return (
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.goMin, { color: activeCard.unsafe ? theme.red : theme.text }]}>
+                    {activeCard.unsafe ? "UNSAFE ROUTE · " : ""}
+                    {liveMin === 0 ? "Arrived" : `${liveMin} min`}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.goMeta, { color: theme.muted }]}>
+                    {`${remKm.toFixed(1)} km left`}
+                    {activeCard.fuelInr ? ` · ~₹${activeCard.fuelInr} fuel` : ""}
+                    {altCount > 0 ? ` · ${altCount} live alt${altCount > 1 ? "s" : ""}` : ""}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.goSub, { color: activeCard.unsafe ? theme.red : theme.muted }]}>
+                    {navStep?.jam_ahead_min && navStep.jam_ahead_min >= 2
+                      ? `Live jam ahead (+${Math.round(navStep.jam_ahead_min)} min)`
+                      : activeCard.subtitle}
+                  </Text>
+                </View>
+              );
+            })()}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="End trip navigation"
@@ -1856,7 +2263,7 @@ export default function RouteScreen(props: Props) {
                           accessibilityLabel={rc.unsafe
                             ? `Proceed on unsafe route taking ${rc.min} minutes`
                             : `Start navigation on route taking ${rc.min} minutes`}
-                          onPress={() => beginNavigation(rc.idx)}
+                          onPress={() => beginNavigation(rc)}
                           style={[
                             styles.goBtn,
                             rc.unsafe && { width: 88 },
@@ -2208,6 +2615,38 @@ const styles = StyleSheet.create({
   },
   endBtnTxt: { color: "#fff", fontSize: 15, fontWeight: "700" },
   recenterAnchor: { alignSelf: "flex-start", marginBottom: 8 },
+  goPillsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 8,
+  },
+  rerouteBanner: {
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 8,
+    gap: 10,
+  },
+  rerouteTitle: { fontSize: 15, fontWeight: "700", letterSpacing: -0.2 },
+  rerouteSub: { fontSize: 12, marginTop: 2 },
+  rerouteActions: { flexDirection: "row", gap: 8 },
+  keepBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  keepBtnTxt: { fontSize: 14, fontWeight: "600" },
+  switchBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  switchBtnTxt: { color: "#fff", fontSize: 14, fontWeight: "700" },
   recenterPill: {
     flexDirection: "row",
     alignItems: "center",
