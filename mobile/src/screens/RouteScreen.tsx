@@ -1080,13 +1080,10 @@ export default function RouteScreen(props: Props) {
     latitude,
     longitude,
   });
-  const selectedRouteColor = activeCard?.unsafe ? theme.red : theme.routeSelected;
-  const routeTrafficColor = (route: (typeof routeCards)[number]) =>
-    route.unsafe
-      ? theme.red
-      : route.vehiclesPerHour === 0
-      ? theme.muted
-      : theme[route.trafficStatus ?? "green"];
+  // Apple Maps HIG: selected route is always System Blue with a darker-blue casing;
+  // alternative routes use soft translucent blue (dashed if unsafe/unassigned).
+  const selectedRouteColor = theme.routeSelected;
+  const selectedCasingColor = theme.isDark ? "#0040a8" : "#0051d5";
   const mapLines: MapLineOverlay[] = [];
   if (!activeGo && usual && hasDetour && !usualCrossesWaterlogging) {
     mapLines.push({
@@ -1094,26 +1091,44 @@ export default function RouteScreen(props: Props) {
       coordinates: usual.latlon.map(toMapPoint),
       color: theme.routeUsual,
       width: 3,
-      opacity: 0.9,
+      opacity: 0.85,
       dashPattern: [6, 6],
     });
   }
-  [...routeCards]
-    .sort((a, b) => (a.share ?? 0) - (b.share ?? 0))
-    .forEach((route) => {
-      const assigned = (route.vehiclesPerHour ?? 0) > 0;
-      const selected = route.idx === selectedRouteIdx;
-      if (activeGo && selected) return;
-      mapLines.push({
-        id: `alternative-${route.key}`,
-        coordinates: route.latlon.map(toMapPoint),
-        color: routeTrafficColor(route),
-        width: activeGo && selected ? 7 : (selected ? 3.5 : 2.5) + 7 * (route.share ?? 0),
-        opacity: activeGo ? (selected ? 1 : 0.2) : assigned ? (selected ? 1 : 0.78) : 0.38,
-        dashPattern: assigned ? undefined : [5, 6],
-        onPress: () => setSelectedIdx(route.idx),
-      });
+  // Render unselected alternatives first so the selected Apple Blue route sits cleanly on top
+  routeCards.forEach((route) => {
+    const selected = route.idx === selectedRouteIdx;
+    if (selected) return;
+    if (activeGo) return;
+    const assigned = (route.vehiclesPerHour ?? 0) > 0 && !route.unsafe;
+    mapLines.push({
+      id: `alternative-${route.key}`,
+      coordinates: route.latlon.map(toMapPoint),
+      color: route.unsafe ? theme.routeUsual : theme.routeAlt,
+      width: 5,
+      opacity: assigned ? 0.72 : 0.45,
+      dashPattern: assigned ? undefined : [5, 6],
+      onPress: () => setSelectedIdx(route.idx),
     });
+  });
+  // Selected route in preview mode: Apple Maps signature two-layer blue trail (dark casing + System Blue core)
+  if (!activeGo && activeCard) {
+    const coords = activeCard.latlon.map(toMapPoint);
+    mapLines.push({
+      id: `selected-casing-${activeCard.key}`,
+      coordinates: coords,
+      color: selectedCasingColor,
+      width: 9,
+      opacity: 0.9,
+    });
+    mapLines.push({
+      id: `selected-${activeCard.key}`,
+      coordinates: coords,
+      color: selectedRouteColor,
+      width: 6,
+      opacity: 1,
+    });
+  }
   // Routes run on main roads only. The gap from the chosen point to where the route joins a main
   // road is drawn as a short dashed line only when it is short: a long straight line would cut across
   // whatever lies between (buildings, a lake, an airport) instead of following streets.
@@ -1180,11 +1195,20 @@ export default function RouteScreen(props: Props) {
     });
   }
   if (activeGo && activeCard && displayActiveLatlon) {
+    const activeCoords = displayActiveLatlon.map(toMapPoint);
+    mapLines.push({
+      id: `selected-casing-${activeCard.key}`,
+      coordinates: activeCoords,
+      color: selectedCasingColor,
+      width: 10,
+      opacity: 0.92,
+    });
     mapLines.push({
       id: `selected-${activeCard.key}`,
-      coordinates: displayActiveLatlon.map(toMapPoint),
+      coordinates: activeCoords,
       color: theme.routeSelected,
-      width: activeGo ? 7 : 6,
+      width: 7,
+      opacity: 1,
     });
   }
   if (activeGo && navStep?.active_live_segments?.length) {
@@ -1237,9 +1261,9 @@ export default function RouteScreen(props: Props) {
                 ? `Route ${route.key}`
                 : "Your route",
               selected,
-              color: selected ? routeTrafficColor(route) : theme.surface,
+              color: selected ? theme.routeSelected : theme.surface,
               textColor: selected ? "#fff" : theme.text,
-              borderColor: routeTrafficColor(route),
+              borderColor: selected ? selectedCasingColor : theme.border,
               onPress: () => setSelectedIdx(route.idx),
             },
           ];
