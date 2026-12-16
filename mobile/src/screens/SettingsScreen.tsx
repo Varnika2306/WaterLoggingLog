@@ -16,6 +16,8 @@ interface Props {
   theme: ThemePalette;
   baseUrl: string;
   onSaveBaseUrl: (url: string) => void;
+  demoKey: string;
+  onSaveDemoKey: (key: string) => void;
   darkMode: boolean;
   onToggleDarkMode: (v: boolean) => void;
   showZones: boolean;
@@ -27,6 +29,7 @@ interface Props {
 export default function SettingsScreen(props: Props) {
   const { theme } = props;
   const [draftUrl, setDraftUrl] = useState(props.baseUrl);
+  const [draftKey, setDraftKey] = useState(props.demoKey);
   const [testing, setTesting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -100,6 +103,29 @@ export default function SettingsScreen(props: Props) {
           Run <Text style={{ fontWeight: "700" }}>venv\Scripts\python.exe server.py</Text> on your
           laptop, check your Wi-Fi IPv4 address with <Text style={{ fontWeight: "700" }}>ipconfig</Text>,
           and enter <Text style={{ fontWeight: "700" }}>http://&lt;IP&gt;:8000</Text> (or a tunnel URL).
+        </Text>
+      </View>
+
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <Text style={[styles.sectionTitle, { color: theme.muted }]}>DEMO KEY (HOSTED SERVERS ONLY)</Text>
+        <TextInput
+          value={draftKey}
+          onChangeText={setDraftKey}
+          onEndEditing={() => props.onSaveDemoKey(draftKey)}
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry
+          placeholder="Leave empty on your own laptop"
+          placeholderTextColor={theme.muted}
+          accessibilityLabel="Demo key for the traffic simulator"
+          style={[
+            styles.input,
+            { backgroundColor: theme.surface2, borderColor: theme.border, color: theme.text },
+          ]}
+        />
+        <Text style={[styles.hint, { color: theme.muted }]}>
+          A hosted server started with WL_DEMO_KEY only lets someone with that key start the traffic simulator
+          or inject jams. On your own laptop the controls are open.
         </Text>
       </View>
 

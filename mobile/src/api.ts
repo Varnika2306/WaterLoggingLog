@@ -171,6 +171,12 @@ export function fetchLiveTraffic(baseUrl: string): Promise<LiveTrafficResponse> 
   return requestJson<LiveTrafficResponse>(`${cleanUrl(baseUrl)}/api/traffic/live`, undefined, 10000);
 }
 
+// Demo key for servers that lock the simulator (WL_DEMO_KEY); typed once in Settings.
+let demoKey = "";
+export function setDemoKey(key: string) {
+  demoKey = key.trim();
+}
+
 export function controlTrafficSim(
   baseUrl: string,
   payload: {
@@ -184,6 +190,7 @@ export function controlTrafficSim(
 ): Promise<any> {
   return requestJson<any>(`${cleanUrl(baseUrl)}/api/traffic/sim`, {
     method: "POST",
+    headers: demoKey ? { "X-Demo-Key": demoKey } : undefined,
     body: JSON.stringify(payload),
   }, 15000);
 }

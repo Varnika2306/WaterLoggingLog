@@ -355,8 +355,12 @@ class LiveTrafficEngine:
 
         # 1-hop upstream queue spillover behind severe jams
         for e, excess_s in severe_edges:
-            u = e[0]
+            u, v = e[0], e[1]
             for pred in self.g.predecessors(u):
+                if pred == v:
+                    # The opposite carriageway (v -> u) enters u too, but its traffic is not queuing for
+                    # u -> v: spilling the jam onto it slowed oncoming traffic on two-way roads.
+                    continue
                 for k_in, d_in in self.g[pred][u].items():
                     e_in = (pred, u, k_in)
                     if e_in in meta and meta[e_in]["conf"] >= 0.4:

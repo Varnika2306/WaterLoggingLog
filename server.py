@@ -16,7 +16,7 @@ import lightgbm as lgb
 import pandas as pd
 import requests
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -834,9 +834,17 @@ def traffic_live():
     return snap
 
 
+# On a hosted server anyone could otherwise start the simulator or fake a jam in the middle of a demo.
+# Set WL_DEMO_KEY there; requests must then carry it in X-Demo-Key (the app sends the key typed in
+# Settings). Unset (a laptop on the presenter's own hotspot), the controls stay open.
+DEMO_KEY = os.environ.get("WL_DEMO_KEY", "").strip()
+
+
 @app.post("/api/traffic/sim")
-def traffic_sim_control(req: SimRequest):
+def traffic_sim_control(req: SimRequest, x_demo_key: Optional[str] = Header(None)):
     """Control the optional off-by-default Bengaluru fleet & jam simulator (for demos/testing)."""
+    if DEMO_KEY and (x_demo_key or "").strip() != DEMO_KEY:
+        raise HTTPException(403, "Demo controls are locked on this server: enter the demo key in Settings")
     if req.action == "start":
         return traffic_sim.start(n_vehicles=req.n_vehicles)
     if req.action == "stop":

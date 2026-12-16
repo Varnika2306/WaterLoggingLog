@@ -13,6 +13,7 @@ import {
   fetchMlReplay,
   fetchReverseGeocode,
   postAssess,
+  setDemoKey,
 } from "./src/api";
 import { DARK_THEME, LIGHT_THEME } from "./src/theme";
 import {
@@ -33,6 +34,7 @@ import SettingsScreen from "./src/screens/SettingsScreen";
 const STORAGE_URL = "wl_base_url";
 const STORAGE_DARK = "wl_dark_mode";
 const STORAGE_RECENT = "wl_recent_places";
+const STORAGE_DEMO_KEY = "wl_demo_key";
 
 function MainApp() {
   const systemScheme = useColorScheme();
@@ -40,6 +42,7 @@ function MainApp() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [baseUrl, setBaseUrl] = useState(DEFAULT_BASE_URL);
+  const [demoKey, setDemoKeyState] = useState("");
   const [darkMode, setDarkMode] = useState(systemScheme === "dark"); // Follow system appearance by default
   const [showZones, setShowZones] = useState(true);
   const [showStreetSpots, setShowStreetSpots] = useState(true);
@@ -104,6 +107,11 @@ function MainApp() {
         if (savedDark !== null) setDarkMode(savedDark === "1");
         const savedRecent = await AsyncStorage.getItem(STORAGE_RECENT);
         if (savedRecent) setRecentPlaces(JSON.parse(savedRecent));
+        const savedKey = await AsyncStorage.getItem(STORAGE_DEMO_KEY);
+        if (savedKey) {
+          setDemoKeyState(savedKey);
+          setDemoKey(savedKey);
+        }
       } catch {
         // ignore storage errors
       }
@@ -113,6 +121,12 @@ function MainApp() {
   const handleSaveBaseUrl = useCallback((url: string) => {
     setBaseUrl(url);
     AsyncStorage.setItem(STORAGE_URL, url).catch(() => {});
+  }, []);
+
+  const handleSaveDemoKey = useCallback((key: string) => {
+    setDemoKeyState(key);
+    setDemoKey(key);
+    AsyncStorage.setItem(STORAGE_DEMO_KEY, key).catch(() => {});
   }, []);
 
   const handleToggleDarkMode = useCallback((v: boolean) => {
@@ -368,6 +382,8 @@ function MainApp() {
               theme={theme}
               baseUrl={baseUrl}
               onSaveBaseUrl={handleSaveBaseUrl}
+              demoKey={demoKey}
+              onSaveDemoKey={handleSaveDemoKey}
               darkMode={darkMode}
               onToggleDarkMode={handleToggleDarkMode}
               showZones={showZones}
