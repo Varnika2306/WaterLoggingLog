@@ -1,3 +1,13 @@
+---
+title: Bengaluru Waterlogging Early-Warning
+emoji: 🌧️
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Waterlogging Risk Modeling & Prototype Routing for Bengaluru
 
 EL Phase-I/II, SDG 9, RVCE. This repo holds a **retrospective two-stage flood-risk modeling pipeline** trained on real OpenCity BBMP/KSRSAC records (Stage 1 GraphSAGE terrain-susceptibility map + Stage 2 LightGBM ward-day complaint model in `combined_models/`), alongside a **prototype hydraulic drain-graph dashboard with flood-aware routing** (`server.py`, `web/`).
@@ -55,8 +65,29 @@ these indicate proximity, not verified culvert or hydraulic connections.
 | `pipeline/combined_graph.py` | Namespaced road and drainage nodes, typed edges, proximity connectors and sampled DEM features; exports pickle and CSVs for ML preprocessing. |
 | `pipeline/risk.py` | Rational-method runoff vs capacity per segment, giving a per-hotspot rain threshold, the bottleneck segment (min-cut on the flow tree), what-if blocking, and a "clear these first" ranking. Field log rows override the placeholder capacity. |
 | `pipeline/routing.py` | Red and amber hotspot/street-risk segments are excluded from safe routes. It returns up to three dry alternatives, expanding beyond normal detour limits when needed. If no dry path exists, it can return up to three alternatives explicitly marked unsafe; the app shows a prominent warning and labels each fallback as unsafe. Search and routing stay within the configured Bengaluru coverage area. GO navigation refreshes from GPS after 150 m of movement. |
+| `pipeline/live_traffic.py` | Crowdsourced live traffic: anonymous GPS probes are map-matched to the road they are driven on (heading-aware, so opposite carriageways do not leak into each other), fused per segment over a 10-minute window, blended with the time-of-day prior by how many distinct vehicles reported, and spilled back one hop behind a severe jam. |
+| `pipeline/traffic_sim.py` | Optional, off by default: a simulated fleet so the live layer and the mid-journey rerouting can be demonstrated with one phone instead of a hundred. |
 | `pipeline/rain.py` | Open-Meteo hourly forecast per hotspot: peak for each of the next four 24 h windows |
 | `app.py` | Streamlit dashboard. **Red alert / amber / green** for the next 24 h, plus **watch** when the forecast 1–3 days out reaches a hotspot's threshold (dashed orange ring, outlook column). Also: rain sliders (today and later) or live forecast, blockage slider, culvert picker, route picker, map, threshold and priority tables. |
+
+## Live traffic and step-by-step rerouting
+
+While GO navigation is running, the app sends this phone's position to `POST /api/telemetry/ping`
+at most once every 5 s. The server snaps the probe to a road segment, keeps a 10-minute rolling
+window per segment, and only lets the live speed take over from the time-of-day prior once several
+distinct vehicles have reported the same segment, so one parked car cannot paint a road red. Every
+routing call then uses the fused live seconds instead of the static ones.
+
+Mid-journey, `POST /api/navigation/step` takes the position, the destination and the route being
+driven, and returns the remaining time, the congested segments ahead, and up to two alternatives
+branching off the next junction at least 150 m ahead. It only recommends a switch when the saving is
+real (at least 3 min and 12%, with a 90 s cooldown) or when a flooded segment is ahead, so the banner
+does not flicker. The app shows it as a Switch / Keep banner and keeps the current route until the
+driver taps Switch.
+
+Demo without traffic: `POST /api/traffic/sim` with `{"action":"inject_route","edges":[[u,v,k],...]}`
+jams a stretch of the route being shown, or `{"action":"start","n_vehicles":80}` runs a simulated
+fleet. `GET /api/traffic/live` returns the current segments and bands for the map overlay.
 
 **Placeholder capacities.** Until field data arrives, a segment draining 1 km² is assumed to cope with
 50 mm/h, and capacity scales with A^0.85 (`I_REF`, `EXPONENT` in `risk.py`). This gives thresholds of
