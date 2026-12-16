@@ -74,3 +74,57 @@ def test_congestion_stays_inside_the_bpr_calibration():
     ceiling = free[0] * (1 + traffic.BPR_ALPHA * traffic.MAX_V_C ** traffic.BPR_BETA)
     assert jam[0] <= ceiling + 1e-6, f"{jam[0]:.2f} min exceeds the {ceiling:.2f} min ceiling"
     assert jam[0] > free[0], "some congestion must remain at the maximum demand"
+
+
+def test_heavier_simulated_traffic_increases_route_time():
+    g = line()
+    route = [(i, i + 1, 0) for i in range(4)]
+    _, typical, _ = traffic.split(g, [route], 2500, congestion_scale=1.0)
+    _, heavy, _ = traffic.split(g, [route], 2500, congestion_scale=1.5)
+    assert heavy[0] > typical[0]
+
+
+def test_vehicle_assignments_are_integer_and_sum_to_demand():
+    counts = traffic.allocate_vehicles(10, np.array([0.333, 0.333, 0.334]))
+    assert counts.tolist() == [3, 3, 4]
+    assert counts.sum() == 10
+
+
+def test_zero_demand_assigns_no_vehicles():
+    assert traffic.allocate_vehicles(0, np.array([0.6, 0.4])).tolist() == [0, 0]
+
+
+def test_default_route_share_cap_distributes_demand_when_alternatives_exist():
+    g = nx.MultiDiGraph()
+    for node in range(4):
+        g.add_node(node, x=77.50 + node * 0.01, y=12.90)
+    g.add_edge(0, 1, 0, highway="primary", length=1000.0, travel_time=60.0, lanes="4")
+    g.add_edge(1, 3, 0, highway="primary", length=1000.0, travel_time=60.0, lanes="4")
+    g.add_edge(0, 2, 0, highway="secondary", length=1000.0, travel_time=180.0, lanes="2")
+    g.add_edge(2, 3, 0, highway="secondary", length=1000.0, travel_time=180.0, lanes="2")
+    routes = [[(0, 1, 0), (1, 3, 0)], [(0, 2, 0), (2, 3, 0)]]
+
+    shares, _, _ = traffic.split(g, routes, 100, max_route_share=0.8)
+    uncapped, _, _ = traffic.split(g, routes, 100, max_route_share=1.0)
+
+    assert np.isclose(shares.sum(), 1)
+    assert shares.max() <= 0.8 + 1e-9
+    assert (shares > 0).all()
+    assert uncapped[0] > 0.99
+
+
+def test_congestion_status_uses_vc_color_bands():
+    assert traffic.congestion_status(0.6) == "green"
+    assert traffic.congestion_status(0.7) == "amber"
+    assert traffic.congestion_status(1.0) == "red"
+
+
+def test_route_vc_reflects_assigned_vehicles_and_segment_capacity():
+    g = nx.MultiDiGraph()
+    g.add_edge(0, 1, 0, highway="primary", length=1000.0, travel_time=60.0, lanes="2")
+    g.add_edge(2, 3, 0, highway="secondary", length=1000.0, travel_time=60.0, lanes="2")
+    routes = [[(0, 1, 0)], [(2, 3, 0)]]
+
+    vc = traffic.route_vc(g, routes, [1500, 600])
+
+    assert np.allclose(vc, [1.0, 0.5])

@@ -102,11 +102,16 @@ class Router:
         slow = set(hit[hit.status == "amber"].index) - blocked
         return blocked, slow
 
-    def _edge_base_cost(self, d):
+    def _edge_base_cost(self, d, hour=None, rain_mm_h=0.0):
         """Generalized time + fuel/distance cost in equivalent seconds."""
-        return d["travel_time"] + d["length"] * DIST_COST_S_PER_M
+        h = travel_time.now_hour() if hour is None else hour
+        seconds = travel_time.edge_seconds(d, h, rain_mm_h=rain_mm_h)
+        return seconds + d["length"] * DIST_COST_S_PER_M
 
-    def _best_key(self, u, v, blocked=frozenset(), slow=frozenset(), heavy=frozenset(), extra=None):
+    def _best_key(
+        self, u, v, blocked=frozenset(), slow=frozenset(), heavy=frozenset(), extra=None,
+        hour=None, rain_mm_h=0.0,
+    ):
         """(key, weight) of the parallel segment u->v the router would drive on, or (None, None) if all are blocked.
         The single rule for choosing between parallel segments: _path, _edges and _describe all use it, so the
         km, minutes and flood flags we report belong to the segment the path really takes."""
@@ -116,17 +121,22 @@ class Router:
             if e in blocked:
                 continue
             risk_mult = FALLBACK_RED_PENALTY if e in heavy else AMBER_PENALTY if e in slow else 1.0
-            w = self._edge_base_cost(d) * risk_mult
+            w = self._edge_base_cost(d, hour, rain_mm_h) * risk_mult
             if extra:
                 w *= extra.get(e, 1.0)
             if best is None or w < best:
                 best_k, best = k, w
         return best_k, best
 
-    def _path(self, s, t, blocked=frozenset(), slow=frozenset(), heavy=frozenset(), extra=None):
+    def _path(
+        self, s, t, blocked=frozenset(), slow=frozenset(), heavy=frozenset(), extra=None,
+        hour=None, rain_mm_h=0.0,
+    ):
         """Lowest generalized-cost path (time + fuel/distance + flood risk) avoiding `blocked`."""
         def weight(u, v, data):
-            return self._best_key(u, v, blocked, slow, heavy, extra)[1]  # None hides the edge from Dijkstra
+            return self._best_key(
+                u, v, blocked, slow, heavy, extra, hour=hour, rain_mm_h=rain_mm_h
+            )[1]  # None hides the edge from Dijkstra
 
         try:
             return nx.shortest_path(self.g, s, t, weight=weight)
@@ -138,7 +148,8 @@ class Router:
         hour, rain_mm_h, slow, blocked: inputs for the typical-traffic time of the route."""
         coords, length, time = [], 0.0, 0.0
         street_hits = {}
-        edges = self._edges(path, *(ctx or ()))
+        h = travel_time.now_hour() if hour is None else hour
+        edges = self._edges(path, *(ctx or ()), hour=h, rain_mm_h=rain_mm_h)
         for (u, v, k) in edges:
             d = self.g[u][v][k]
             if street and (u, v, k) in street["edge_ward"]:
@@ -157,7 +168,6 @@ class Router:
             crosses = [f"{z.name} ({z.status})" for z in zones.itertuples() if line.intersects(z.geometry)]
         crosses += [f"Flood-prone streets, {w} ({s})" for w, s in street_hits.items()]
         km = length / 1000
-        h = travel_time.now_hour() if hour is None else hour
         free, minutes, low, high = travel_time.typical_minutes(
             self.g, edges, h, rain_mm_h=rain_mm_h, slow=slow, heavy=blocked
         )
@@ -175,13 +185,21 @@ class Router:
             "edges": edges,
         }
 
-    def _edges(self, path, blocked=frozenset(), slow=frozenset(), heavy=frozenset(), extra=None):
+    def _edges(
+        self, path, blocked=frozenset(), slow=frozenset(), heavy=frozenset(), extra=None,
+        hour=None, rain_mm_h=0.0,
+    ):
         """The (u, v, key) segments a node path uses (same choice between parallel segments as _path)."""
         out = []
         for u, v in zip(path[:-1], path[1:]):
-            k, _ = self._best_key(u, v, blocked, slow, heavy, extra)
+            k, _ = self._best_key(
+                u, v, blocked, slow, heavy, extra, hour=hour, rain_mm_h=rain_mm_h
+            )
             if k is None:  # every parallel segment blocked: the path was built with heavy/soft rules, take the cheapest
-                k = min(self.g[u][v], key=lambda k_: self._edge_base_cost(self.g[u][v][k_]))
+                k = min(
+                    self.g[u][v],
+                    key=lambda k_: self._edge_base_cost(self.g[u][v][k_], hour, rain_mm_h),
+                )
             out.append((u, v, k))
         return out
 
@@ -193,18 +211,18 @@ class Router:
 
     def alternatives(
         self, s, t, blocked, slow, heavy=frozenset(), usual_km=None, usual_min=None,
-        enforce_usual_cap=True,
+        enforce_usual_cap=True, max_options=MAX_OPTIONS, hour=None, rain_mm_h=0.0,
     ):
-        """Up to MAX_OPTIONS practical safe routes that differ from each other, best first.
+        """Up to max_options practical safe routes that differ from each other, best first.
         Every kept route must satisfy BOTH distance and time detour caps relative to the usual
         route and relative to the best safe route, preventing city-circumference loops. When
         enforce_usual_cap is false, search for safe routes beyond the practical detour cap."""
         kept, extra = [], {}
         for _ in range(ALT_TRIES):
-            path = self._path(s, t, blocked, slow, heavy, extra)
+            path = self._path(s, t, blocked, slow, heavy, extra, hour, rain_mm_h)
             if path is None:
                 break
-            edges = self._edges(path, blocked, slow, heavy, extra)
+            edges = self._edges(path, blocked, slow, heavy, extra, hour, rain_mm_h)
             length = {e: self.g.edges[e]["length"] for e in edges}
             km = sum(length.values()) / 1000.0
             minutes = sum(self.g.edges[e]["travel_time"] for e in edges) / 60.0
@@ -229,7 +247,7 @@ class Router:
             )
             if within_usual and within_best:
                 kept.append((path, minutes, km, set(edges)))
-                if len(kept) == MAX_OPTIONS:
+                if len(kept) == max_options:
                     break
             elif enforce_usual_cap and not kept and not within_usual:
                 # The shortest dry detour exceeds the sanity cap; do not relax the safety closures.
@@ -238,8 +256,8 @@ class Router:
                 extra[e] = extra.get(e, 1.0) * ALT_PENALTY
         return [p for p, _, _, _ in kept]
 
-    def route(self, origin, dest, assessed, street=None, hour=None, rain_mm_h=0.0):
-        """origin/dest: (lat, lon). Returns the usual route and dry flood-aware alternatives.
+    def route(self, origin, dest, assessed, street=None, hour=None, rain_mm_h=0.0, max_options=MAX_OPTIONS):
+        """origin/dest: (lat, lon). Returns the usual route and up to max_options dry alternatives.
         street: optional {"blocked", "slow", "edge_ward"} from pipeline.street_risk, added to the
         hotspot zones (ML mode: flood-prone streets in High wards blocked, in Medium wards slowed).
         If practical detour caps exclude all safe routes, retries without those caps."""
@@ -255,7 +273,7 @@ class Router:
         blocked = unsafe
 
         h = travel_time.now_hour() if hour is None else hour
-        usual = self._path(s, t)
+        usual = self._path(s, t, hour=h, rain_mm_h=rain_mm_h)
         usual_desc = (
             self._describe(usual, zones, street, hour=h, rain_mm_h=rain_mm_h, slow=slow, blocked=red_blocked)
             if usual else None
@@ -264,11 +282,16 @@ class Router:
         u_min = usual_desc["min_free"] if usual_desc else None  # caps compare free-flow with free-flow
 
         # Several practical routes avoiding every flagged waterlogging zone.
-        paths = self.alternatives(s, t, blocked, slow, usual_km=u_km, usual_min=u_min)
+        paths = self.alternatives(
+            s, t, blocked, slow, usual_km=u_km, usual_min=u_min, max_options=max_options,
+            hour=h, rain_mm_h=rain_mm_h,
+        )
         extended_detour = False
         if not paths:
             paths = self.alternatives(
-                s, t, blocked, slow, usual_km=u_km, usual_min=u_min, enforce_usual_cap=False
+                s, t, blocked, slow, usual_km=u_km, usual_min=u_min,
+                enforce_usual_cap=False, max_options=max_options,
+                hour=h, rain_mm_h=rain_mm_h,
             )
             extended_detour = bool(paths)
         ctx = (blocked, slow, frozenset())
@@ -289,6 +312,9 @@ class Router:
                 usual_km=u_km,
                 usual_min=u_min,
                 enforce_usual_cap=False,
+                max_options=max_options,
+                hour=h,
+                rain_mm_h=rain_mm_h,
             )
             for path in unsafe_paths:
                 description = self._describe(

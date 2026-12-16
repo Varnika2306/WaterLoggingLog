@@ -30,7 +30,10 @@ import type {
   MapRegion,
 } from "../components/MapCanvas.types";
 import { fetchGeocode, fetchReverseGeocode, haversineKm } from "../api";
-import { AssessMode, AssessResponse, CulvertOption, GeoResult, Place, RouteOption, SelectedPlace } from "../types";
+import {
+  AssessMode, AssessResponse, CulvertOption, GeoResult, Place, RouteOption, SelectedPlace,
+  RiskStatus, TrafficLevel, TrafficPeriod,
+} from "../types";
 import { ThemePalette } from "../theme";
 
 interface Props {
@@ -56,6 +59,14 @@ interface Props {
   onChangeRainToday: (mm: number) => void;
   demand: number;
   onChangeDemand: (v: number) => void;
+  trafficPeriod: TrafficPeriod;
+  onChangeTrafficPeriod: (v: TrafficPeriod) => void;
+  trafficLevel: TrafficLevel;
+  onChangeTrafficLevel: (v: TrafficLevel) => void;
+  maxRoutes: number;
+  onChangeMaxRoutes: (v: number) => void;
+  maxRouteShare: number;
+  onChangeMaxRouteShare: (v: number) => void;
   originPlace: SelectedPlace;
   destPlace: SelectedPlace;
   gpsCoords: [number, number] | null;
@@ -89,6 +100,23 @@ const DEMAND_LEVELS = [
 
 const RAIN_LEVELS = [0, 30, 50, 75];
 const DAY_LABELS = ["Today", "Tomorrow", "+2 days", "+3 days"];
+const TRAFFIC_PERIODS: { value: TrafficPeriod; label: string }[] = [
+  { value: "current", label: "Current" },
+  { value: "off_peak", label: "Off-peak" },
+  { value: "morning_peak", label: "AM peak" },
+  { value: "evening_peak", label: "PM peak" },
+];
+const TRAFFIC_LEVELS: { value: TrafficLevel; label: string }[] = [
+  { value: "light", label: "Light" },
+  { value: "typical", label: "Typical" },
+  { value: "heavy", label: "Heavy" },
+];
+const TRAFFIC_STATUS_LABEL: Record<RiskStatus, string> = {
+  green: "Flowing",
+  amber: "Busy",
+  red: "Congested",
+};
+const MAX_ROUTE_SHARES = [0.5, 0.7, 0.8, 1];
 
 function midpoint(latlon: [number, number][]): { latitude: number; longitude: number } | null {
   if (!latlon || latlon.length === 0) return null;
@@ -206,6 +234,7 @@ export default function RouteScreen(props: Props) {
   });
   const [layersOpen, setLayersOpen] = useState(false);
   const [drainsOpen, setDrainsOpen] = useState(false);
+  const [trafficOpen, setTrafficOpen] = useState(false);
 
   useEffect(() => {
     if (Platform.OS === "web") {
@@ -680,6 +709,9 @@ export default function RouteScreen(props: Props) {
     km: number;
     fuelInr?: number;
     share?: number;
+    vehiclesPerHour?: number;
+    congestionIndex?: number;
+    trafficStatus?: RiskStatus;
     subtitle: string;
     badge?: string;
     unsafe?: boolean;
@@ -711,6 +743,9 @@ export default function RouteScreen(props: Props) {
             km: opt.km,
             fuelInr: opt.fuel_inr,
             share: opt.share,
+            vehiclesPerHour: showingUnsafeRoutes ? undefined : opt.vehicles_per_hour,
+            congestionIndex: opt.congestion_index,
+            trafficStatus: opt.traffic_status,
             subtitle: floodNote,
             unsafe: showingUnsafeRoutes || Boolean(opt.unsafe),
             badge: showingUnsafeRoutes
@@ -736,6 +771,10 @@ export default function RouteScreen(props: Props) {
               min: clearMin,
               km: usual.km,
               fuelInr: usual.fuel_inr,
+              vehiclesPerHour: clearOpt?.vehicles_per_hour,
+              share: clearOpt?.share,
+              congestionIndex: clearOpt?.congestion_index,
+              trafficStatus: clearOpt?.traffic_status,
               subtitle: `Clear of flagged flood hotspots${
                 minLow && minHigh ? ` · usually ${minLow}-${minHigh} min` : ""
               }`,
@@ -784,6 +823,12 @@ export default function RouteScreen(props: Props) {
     longitude,
   });
   const selectedRouteColor = activeCard?.unsafe ? theme.red : theme.routeSelected;
+  const routeTrafficColor = (route: (typeof routeCards)[number]) =>
+    route.unsafe
+      ? theme.red
+      : route.vehiclesPerHour === 0
+      ? theme.muted
+      : theme[route.trafficStatus ?? "green"];
   const mapLines: MapLineOverlay[] = [];
   if (!activeGo && usual && hasDetour && !usualCrossesWaterlogging) {
     mapLines.push({
@@ -795,17 +840,21 @@ export default function RouteScreen(props: Props) {
       dashPattern: [6, 6],
     });
   }
-  routeCards.forEach((route) => {
-    if (route.idx === selectedRouteIdx) return;
-    mapLines.push({
-      id: `alternative-${route.key}`,
-      coordinates: route.latlon.map(toMapPoint),
-      color: route.unsafe ? theme.red : theme.routeAlt,
-      width: 4.5,
-      opacity: activeGo ? 0.28 : 0.38,
-      onPress: () => setSelectedIdx(route.idx),
+  [...routeCards]
+    .sort((a, b) => (a.share ?? 0) - (b.share ?? 0))
+    .forEach((route) => {
+      const assigned = (route.vehiclesPerHour ?? 0) > 0;
+      const selected = route.idx === selectedRouteIdx;
+      mapLines.push({
+        id: `alternative-${route.key}`,
+        coordinates: route.latlon.map(toMapPoint),
+        color: routeTrafficColor(route),
+        width: activeGo && selected ? 7 : (selected ? 3.5 : 2.5) + 7 * (route.share ?? 0),
+        opacity: activeGo ? (selected ? 1 : 0.2) : assigned ? (selected ? 1 : 0.78) : 0.38,
+        dashPattern: assigned ? undefined : [5, 6],
+        onPress: () => setSelectedIdx(route.idx),
+      });
     });
-  });
   if (
     activeCard &&
     props.originPlace.lat !== undefined &&
@@ -827,14 +876,6 @@ export default function RouteScreen(props: Props) {
       color: selectedRouteColor,
       width: 4,
       dashPattern: [4, 6],
-    });
-  }
-  if (activeCard) {
-    mapLines.push({
-      id: `selected-${activeCard.key}`,
-      coordinates: activeCard.latlon.map(toMapPoint),
-      color: selectedRouteColor,
-      width: activeGo ? 7 : 6,
     });
   }
   if (
@@ -873,18 +914,16 @@ export default function RouteScreen(props: Props) {
               coordinate: point,
               minutes: route.min,
               label: route.unsafe
-                ? `Unsafe ${route.idx + 1}`
+                ? `Unsafe ${route.idx + 1} · no vehicles assigned`
+                : route.vehiclesPerHour !== undefined
+                ? `Route ${route.idx + 1} · ${route.vehiclesPerHour.toLocaleString("en-IN")} veh/hr`
                 : hasDetour
                 ? `Route ${route.key}`
                 : "Your route",
               selected,
-              color: selected
-                ? route.unsafe
-                  ? theme.red
-                  : theme.routeSelected
-                : theme.surface,
+              color: selected ? routeTrafficColor(route) : theme.surface,
               textColor: selected ? "#fff" : theme.text,
-              borderColor: theme.border,
+              borderColor: routeTrafficColor(route),
               onPress: () => setSelectedIdx(route.idx),
             },
           ];
@@ -1283,7 +1322,9 @@ export default function RouteScreen(props: Props) {
                       <Pressable
                         key={`nav-${route.key}`}
                         accessibilityRole="button"
-                        accessibilityLabel={`${route.unsafe ? "Select unsafe route" : "Select route"} ${route.idx + 1}, ${route.min} minutes`}
+                        accessibilityLabel={`${route.unsafe ? "Select unsafe route" : "Select route"} ${route.idx + 1}, ${route.min} minutes${
+                          route.vehiclesPerHour !== undefined ? `, ${route.vehiclesPerHour} vehicles per hour` : ""
+                        }`}
                         accessibilityState={{ selected }}
                         onPress={() => setSelectedIdx(route.idx)}
                         style={[
@@ -1303,7 +1344,9 @@ export default function RouteScreen(props: Props) {
                         ]}
                       >
                         <Text style={{ color: selected ? "#fff" : theme.text, fontSize: 12, fontWeight: "700" }}>
-                          {`${route.unsafe ? "Unsafe" : "Route"} ${route.idx + 1} · ${route.min}m`}
+                          {`${route.unsafe ? "Unsafe" : "Route"} ${route.idx + 1} · ${route.min}m${
+                            route.vehiclesPerHour !== undefined ? ` · ${route.vehiclesPerHour.toLocaleString("en-IN")}/h` : ""
+                          }`}
                         </Text>
                       </Pressable>
                     );
@@ -1521,6 +1564,26 @@ export default function RouteScreen(props: Props) {
                     <Ionicons name="chevron-down" size={13} color={theme.muted} />
                   </Pressable>
 
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Traffic simulation settings"
+                    accessibilityState={{ expanded: trafficOpen }}
+                    onPress={() => setTrafficOpen((v) => !v)}
+                    style={[
+                      styles.filterPill,
+                      { backgroundColor: trafficOpen ? theme.accentSoft : theme.insetBg },
+                    ]}
+                  >
+                    <Text style={[styles.filterPillTxt, { color: trafficOpen ? theme.accent : theme.text }]}>
+                      Simulation
+                    </Text>
+                    <Ionicons
+                      name={trafficOpen ? "chevron-up" : "chevron-down"}
+                      size={13}
+                      color={theme.muted}
+                    />
+                  </Pressable>
+
                   {props.mode === "scenario" && (
                     <Pressable
                       onPress={() => setDrainsOpen((v) => !v)}
@@ -1543,6 +1606,115 @@ export default function RouteScreen(props: Props) {
                     <Ionicons name="chevron-forward" size={13} color={theme.muted} />
                   </Pressable>
                 </ScrollView>
+
+                {trafficOpen && (
+                  <View
+                    accessibilityLabel="Traffic simulation conditions"
+                    style={[styles.insetCard, { backgroundColor: theme.insetBg, padding: 12, gap: 10 }]}
+                  >
+                    <Text style={[styles.layerTxt, { color: theme.text }]}>Traffic period</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                      {TRAFFIC_PERIODS.map((period) => {
+                        const selected = props.trafficPeriod === period.value;
+                        return (
+                          <Pressable
+                            key={period.value}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected }}
+                            onPress={() => props.onChangeTrafficPeriod(period.value)}
+                            style={[styles.filterPill, { backgroundColor: selected ? theme.accent : theme.surface }]}
+                          >
+                            <Text style={[styles.filterPillTxt, { color: selected ? "#fff" : theme.text }]}>
+                              {period.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                    <Text style={[styles.layerTxt, { color: theme.text }]}>Road congestion</Text>
+                    <View style={{ flexDirection: "row", gap: 6 }}>
+                      {TRAFFIC_LEVELS.map((level) => {
+                        const selected = props.trafficLevel === level.value;
+                        return (
+                          <Pressable
+                            key={level.value}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected }}
+                            onPress={() => props.onChangeTrafficLevel(level.value)}
+                            style={[styles.filterPill, { flex: 1, justifyContent: "center", backgroundColor: selected ? theme.accent : theme.surface }]}
+                          >
+                            <Text style={[styles.filterPillTxt, { color: selected ? "#fff" : theme.text }]}>
+                              {level.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <Text style={[styles.layerTxt, { color: theme.text }]}>Offer up to this many distinct dry routes</Text>
+                    <View style={{ flexDirection: "row", gap: 6 }}>
+                      {[1, 2, 3].map((count) => {
+                        const selected = props.maxRoutes === count;
+                        return (
+                          <Pressable
+                            key={count}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Offer up to ${count} alternate routes`}
+                            accessibilityState={{ selected }}
+                            onPress={() => props.onChangeMaxRoutes(count)}
+                            style={[styles.filterPill, { flex: 1, justifyContent: "center", backgroundColor: selected ? theme.accent : theme.surface }]}
+                          >
+                            <Text style={[styles.filterPillTxt, { color: selected ? "#fff" : theme.text }]}>
+                              {count} {count === 1 ? "route" : "routes"}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <Text style={[styles.layerTxt, { color: theme.text }]}>Maximum demand on one route</Text>
+                    <View style={{ flexDirection: "row", gap: 6 }}>
+                      {MAX_ROUTE_SHARES.map((share) => {
+                        const selected = props.maxRouteShare === share;
+                        return (
+                          <Pressable
+                            key={share}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Limit each route to ${Math.round(share * 100)} percent of demand`}
+                            accessibilityState={{ selected }}
+                            onPress={() => props.onChangeMaxRouteShare(share)}
+                            style={[
+                              styles.filterPill,
+                              {
+                                flex: 1,
+                                justifyContent: "center",
+                                backgroundColor: selected ? theme.accent : theme.surface,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.filterPillTxt, { color: selected ? "#fff" : theme.text }]}>
+                              {Math.round(share * 100)}%
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <Text style={[styles.routeCardNote, { color: theme.muted }]}>
+                      Demand: {props.demand.toLocaleString("en-IN")} drivers/hour. Traffic level changes congestion
+                      in the route-split model. With multiple safe routes, the share cap prevents one route receiving
+                      all demand. Map lines are green (flowing), amber (busy), or red (congested); labels show assigned
+                      vehicles/hour. Color reflects the highest estimated segment load on each route.
+                    </Text>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+                      {(["green", "amber", "red"] as RiskStatus[]).map((status) => (
+                        <View key={status} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme[status] }} />
+                          <Text style={[styles.routeCardNote, { color: theme.text }]}>
+                            {TRAFFIC_STATUS_LABEL[status]}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                )}
 
                 {/* Scenario only: drain blockage, culvert what-if and the BBMP "Clear first" list */}
                 {props.mode === "scenario" && drainsOpen && (
@@ -1659,6 +1831,25 @@ export default function RouteScreen(props: Props) {
                           <Text numberOfLines={2} style={[styles.routeCardNote, { color: rc.unsafe ? theme.red : theme.muted }]}>
                             {rc.subtitle}
                           </Text>
+                          {!rc.unsafe && rc.vehiclesPerHour !== undefined && (
+                            <Text
+                              style={[
+                                styles.routeCardNote,
+                                {
+                                  color: rc.vehiclesPerHour > 0 && rc.trafficStatus
+                                    ? theme[rc.trafficStatus]
+                                    : theme.muted,
+                                  fontWeight: "700",
+                                },
+                              ]}
+                            >
+                              Assigned: {rc.vehiclesPerHour.toLocaleString("en-IN")} vehicles/hour
+                              {rc.share !== undefined ? ` (${Math.round(rc.share * 100)}%)` : ""}
+                              {rc.vehiclesPerHour > 0 && rc.trafficStatus
+                                ? ` · ${TRAFFIC_STATUS_LABEL[rc.trafficStatus]} (index ${rc.congestionIndex?.toFixed(2) ?? "0.00"})`
+                                : ""}
+                            </Text>
+                          )}
                         </View>
                         <Pressable
                           accessibilityRole="button"

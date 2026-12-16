@@ -175,11 +175,10 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
       const minutes = document.createElement("span");
       minutes.textContent = `${bubble.minutes} min`;
       content.appendChild(minutes);
-      if (bubble.selected) {
-        const label = document.createElement("small");
-        label.textContent = bubble.label;
-        content.appendChild(label);
-      }
+      const label = document.createElement("small");
+      label.textContent = bubble.label;
+      label.style.color = bubble.textColor;
+      content.appendChild(label);
 
       L.marker(toLatLng(bubble.coordinate), {
         icon: L.divIcon({

@@ -2,6 +2,8 @@ export type RiskStatus = "red" | "amber" | "green";
 export type RiskLevel = "high" | "medium" | "low";
 export type AssessMode = "scenario" | "live" | "replay";
 export type RiskSource = "physics" | "ml";
+export type TrafficPeriod = "current" | "off_peak" | "morning_peak" | "evening_peak";
+export type TrafficLevel = "light" | "typical" | "heavy";
 
 export interface Place {
   name: string;
@@ -58,6 +60,10 @@ export interface AssessQuery {
   ml_day?: number;
   ml_date?: string | null;
   demand?: number;
+  traffic_period?: TrafficPeriod;
+  traffic_level?: TrafficLevel;
+  max_routes?: number;
+  max_route_share?: number;
   rain_today?: number;
   rain_later?: number;
   later_day?: number;
@@ -89,6 +95,10 @@ export interface RoutePath {
 export interface RouteOption extends RoutePath {
   label: string;
   share: number;
+  vehicles_per_hour: number;
+  traffic_vc?: number;
+  congestion_index?: number;
+  traffic_status?: RiskStatus;
   min_split: number;
 }
 
@@ -97,6 +107,11 @@ export interface RouteSplit {
   min_all_first: number;
   min_split: number;
   routes_used: number;
+  traffic_period?: TrafficPeriod;
+  hour?: number;
+  traffic_level?: TrafficLevel;
+  max_routes?: number;
+  max_route_share?: number;
 }
 
 export interface HotspotAssessment {
