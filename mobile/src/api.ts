@@ -66,6 +66,8 @@ async function requestJson<T>(url: string, init?: RequestInit, timeoutMs = 45000
       ...init,
       headers: {
         "bypass-tunnel-reminder": "true",
+        // Without it the server reads a JSON body as plain text and rejects it (422).
+        ...(typeof init?.body === "string" ? { "Content-Type": "application/json" } : {}),
         ...(init?.headers || {}),
       },
       signal: controller.signal,
