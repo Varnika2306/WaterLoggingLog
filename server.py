@@ -1,8 +1,9 @@
-"""Web dashboard: JSON API over the pipeline plus the static frontend in web/.
+"""Production API & unified Expo Web server for Bengaluru Waterlogging Early-Warning.
 
     .venv\\Scripts\\python server.py      -> http://localhost:8000
 """
 from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 import json
 import os
 import socket
@@ -36,11 +37,13 @@ from pipeline.traffic_sim import TrafficSimulator
 sys.path.append(str(config.ROOT / "combined_models"))
 import live_features  # noqa: E402  same feature code as combined_models/live_model.py
 
-LEGACY_WEB = config.ROOT / "web"
-# The unified Expo web build (cd mobile && npx expo export -p web). Used when it exists;
-# otherwise the old web/ page is served so nothing breaks before the first build.
+# The unified Expo web build (cd mobile && npm run export:web).
 UNIFIED_WEB = config.ROOT / "mobile" / "dist"
-WEB = UNIFIED_WEB if (UNIFIED_WEB / "index.html").exists() else LEGACY_WEB
+IS_PROD = os.environ.get("WL_ENV", "").strip().lower() == "production"
+# Hide the "Simulate drive" button in production by default (set WL_SHOW_SIMULATE_DRIVE=1 to enable).
+SHOW_SIMULATE_DRIVE = os.environ.get("WL_SHOW_SIMULATE_DRIVE", "0" if IS_PROD else "1") == "1"
+BOOT_TIME = time.time()
+_WARMED_UP = False
 OUTLOOK_DAYS = (1, 2, 3)
 FORECAST_TTL_S = 1800
 
@@ -52,7 +55,20 @@ culverts = {f"{u}-{v}": (u, v, label) for (u, v), label in model.culvert_options
 _forecast = {"at": 0.0, "data": None}
 _wards_geojson = None
 
-app = FastAPI(title="Bengaluru Waterlogging Early-Warning")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    warmup()
+    yield
+
+
+app = FastAPI(
+    title="Bengaluru Waterlogging Early-Warning",
+    docs_url=None if IS_PROD else "/docs",
+    redoc_url=None if IS_PROD else "/redoc",
+    openapi_url=None if IS_PROD else "/openapi.json",
+    lifespan=lifespan,
+)
 # Compress JSON/GeoJSON responses (/api/assess, /api/drains, /api/wards) by ~70-85% for mobile networks.
 app.add_middleware(GZipMiddleware, minimum_size=500)
 # Permissive by default, so the Expo web build, a localtunnel URL and a phone on the same Wi-Fi all
@@ -65,9 +81,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Sliding-window per-IP rate limit on compute/proxy endpoints + security & cache headers.
+# Sliding-window per-IP rate limit on compute/proxy/telemetry endpoints + security & cache headers.
 RATE_LIMIT_RPM = int(os.environ.get("WL_RATE_LIMIT_RPM", "60"))
-RATE_LIMIT_PATHS = ("/api/assess", "/api/geocode", "/api/reverse")
+RATE_LIMIT_PATHS = (
+    "/api/assess",
+    "/api/geocode",
+    "/api/reverse",
+    "/api/navigation/step",
+    "/api/telemetry/ping",
+    "/api/traffic/sim",
+)
 _rate_buckets: dict[str, deque[float]] = defaultdict(deque)
 
 
@@ -81,6 +104,7 @@ def _client_ip(request: Request) -> str:
 @app.middleware("http")
 async def production_middleware(request: Request, call_next):
     path = request.url.path
+    t0 = time.monotonic()
     if RATE_LIMIT_RPM > 0 and path in RATE_LIMIT_PATHS:
         ip = _client_ip(request)
         if ip not in ("127.0.0.1", "::1", "localhost") or os.environ.get("WL_RATE_LIMIT_LOCAL") == "1":
@@ -104,13 +128,24 @@ async def production_middleware(request: Request, call_next):
         response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
     elif path in ("/api/meta", "/api/drains", "/api/wards"):
         response.headers.setdefault("Cache-Control", "public, max-age=300")
+    if path.startswith("/api/") and path != "/api/health":
+        ms = round((time.monotonic() - t0) * 1000)
+        print(f"[api] {request.method} {path} {response.status_code} {ms}ms", flush=True)
     return response
 
 
 @app.get("/api/health")
 def health():
-    """Lightweight connectivity check for desktop and Expo mobile clients."""
-    return {"status": "ok", "service": "waterlogging-engine", "places": len(PLACES)}
+    """Lightweight readiness & connectivity check for Azure Container Apps and mobile clients."""
+    return {
+        "status": "ok",
+        "ready": _WARMED_UP,
+        "env": "production" if IS_PROD else "development",
+        "uptime_s": round(time.time() - BOOT_TIME, 1),
+        "service": "waterlogging-engine",
+        "places": len(PLACES),
+        "show_simulate_drive": SHOW_SIMULATE_DRIVE,
+    }
 
 
 _geo_cache = {}
@@ -865,6 +900,7 @@ def traffic_live():
     """Live congested road segments + vehicle telemetry counts + simulator status."""
     snap = live_traffic.snapshot_for_map()
     snap["simulator"] = traffic_sim.status()
+    snap["show_simulate_drive"] = SHOW_SIMULATE_DRIVE
     return snap
 
 
@@ -977,13 +1013,16 @@ def navigation_step(req: NavStepRequest):
 
 @app.get("/")
 def index():
-    return FileResponse(WEB / "index.html")
+    idx = UNIFIED_WEB / "index.html"
+    if idx.exists():
+        return FileResponse(idx)
+    return JSONResponse(
+        {"service": "waterlogging-engine", "message": "Web UI not built yet. Run: cd mobile && npm run export:web"}
+    )
 
 
-if LEGACY_WEB.exists():
-    app.mount("/legacy", StaticFiles(directory=LEGACY_WEB, html=True), name="legacy")
-
-app.mount("/", StaticFiles(directory=WEB), name="web")
+if UNIFIED_WEB.exists():
+    app.mount("/", StaticFiles(directory=UNIFIED_WEB), name="web")
 
 def _lan_ip() -> str:
     try:
@@ -996,6 +1035,9 @@ def _lan_ip() -> str:
 
 def warmup():
     """Pre-load ML models, tables, and Stage 1 street risk at boot so the first mobile request is fast."""
+    global _WARMED_UP
+    if _WARMED_UP:
+        return
     t0 = time.time()
     for name, fn in [
         ("live_model", live_model),
@@ -1007,14 +1049,14 @@ def warmup():
             fn()
         except Exception as e:
             print(f"[warmup] skipped {name}: {e}", flush=True)
+    _WARMED_UP = True
     print(f"[warmup] ready in {time.time() - t0:.1f}s", flush=True)
 
 
 if __name__ == "__main__":
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8000"))
-    warmup()
     lan = _lan_ip()
-    print(f"\n  Desktop dashboard : http://localhost:{port}", flush=True)
+    print(f"\n  Web dashboard     : http://localhost:{port}", flush=True)
     print(f"  Mobile (Expo Go)  : http://{lan}:{port}\n", flush=True)
     uvicorn.run(app, host=host, port=port)

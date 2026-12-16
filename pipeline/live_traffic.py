@@ -35,6 +35,8 @@ HEADING_COS_MIN = 0.45      # ~63 deg max deviation from road direction
 SPILLOVER_RATIO = 2.0       # upstream propagation threshold
 SPILLOVER_DECAY = 0.45      # fraction of excess delay propagated 1 hop upstream
 SNAPSHOT_CACHE_S = 2.0      # cache computed edge_times snapshot for 2 seconds
+MAX_SESSIONS = 10_000       # hard cap on tracked sessions to bound memory in long-running prod
+MAX_PROBES_PER_EDGE = 200   # hard cap on probes retained per edge
 
 _to_utm = Transformer.from_crs("EPSG:4326", config.CRS_METRIC, always_xy=True).transform
 
@@ -227,7 +229,15 @@ class LiveTrafficEngine:
 
             # Clamp tiny stationary jitter to crawl floor so stopped traffic in a queue still registers
             clamped_speed = max(MIN_SPEED_MPS, float(est_speed))
-            self._edge_probes[edge].append((now, session_id, clamped_speed, source))
+            q = self._edge_probes[edge]
+            q.append((now, session_id, clamped_speed, source))
+            while len(q) > MAX_PROBES_PER_EDGE:
+                q.popleft()
+            if len(self._sessions) > MAX_SESSIONS:
+                # Evict oldest 10% of sessions to keep memory strictly bounded
+                oldest = sorted(self._sessions.items(), key=lambda kv: kv[1]["ts"])[: MAX_SESSIONS // 10]
+                for old_sid, _ in oldest:
+                    del self._sessions[old_sid]
             self._cache_at = 0.0  # invalidate snapshot cache
             return {
                 "matched": True,

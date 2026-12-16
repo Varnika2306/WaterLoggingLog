@@ -1,15 +1,24 @@
 {
   "expo": {
-    "name": "mobile",
-    "slug": "mobile",
+    "name": "Bengaluru Flood Router",
+    "slug": "bengaluru-waterlogging-router",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.rvce.waterlogginglog",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Used to show your live position on the Bengaluru map and provide step-by-step flood-aware rerouting."
+      }
     },
     "android": {
+      "package": "com.rvce.waterlogginglog",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",

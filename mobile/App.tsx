@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import ErrorBoundary from "./src/components/ErrorBoundary";
 
 import {
   DEFAULT_BASE_URL,
@@ -50,7 +51,7 @@ function MainApp() {
   const [mode, setMode] = useState<AssessMode>("replay");
   const [mlDay, setMlDay] = useState(0);
   const [rainToday, setRainToday] = useState(30);
-  const [demand, setDemand] = useState(2500);
+  const [demand, setDemand] = useState(1200);
   const [trafficPeriod, setTrafficPeriod] = useState<TrafficPeriod>("current");
   const [trafficLevel, setTrafficLevel] = useState<TrafficLevel>("typical");
   const [maxRoutes, setMaxRoutes] = useState(3);
@@ -400,9 +401,11 @@ function MainApp() {
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <MainApp />
-    </SafeAreaProvider>
+    <ErrorBoundary>
+      <SafeAreaProvider>
+        <MainApp />
+      </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }
 

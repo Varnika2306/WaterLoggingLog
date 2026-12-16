@@ -250,7 +250,7 @@ function markerIcon(marker: MapCanvasProps["markers"][number]): L.DivIcon {
     : marker.kind === "endpoint"
     ? [32, 40]
     : marker.kind === "live"
-    ? [28, 28]
+    ? [44, 44]
     : [24, 28];
   return L.divIcon({
     className: "map-pin-icon",

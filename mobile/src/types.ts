@@ -248,6 +248,7 @@ export interface LiveTrafficResponse {
   sim_vehicles: number;
   congested_edges: number;
   segments: LiveTrafficSegment[];
+  show_simulate_drive?: boolean;
   simulator?: {
     running: boolean;
     n_vehicles: number;

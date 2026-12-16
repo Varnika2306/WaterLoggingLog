@@ -25,18 +25,19 @@ COPY pipeline/ ./pipeline/
 COPY combined_models/ ./combined_models/
 COPY data/ ./data/
 COPY outputs/ ./outputs/
-COPY web/ ./web/
 COPY --from=web-builder /app/mobile/dist ./mobile/dist
 
-# Hugging Face Spaces runs containers as non-root (uid 1000); ensure cache/data dirs are writable.
+# Ensure cache/data dirs are writable for non-root container runtimes.
 RUN mkdir -p /app/data/processed /app/data/raw /app/cache \
  && chmod -R 777 /app/data /app/cache /app/outputs
 
 ENV HOST=0.0.0.0
-ENV PORT=7860
-EXPOSE 7860
+ENV PORT=8000
+ENV WL_ENV=production
+ENV WL_SHOW_SIMULATE_DRIVE=0
+EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
   CMD curl -fsS http://127.0.0.1:${PORT}/api/health || exit 1
 
-CMD ["sh", "-c", "python server.py"]
+CMD ["sh", "-c", "uvicorn server:app --host 0.0.0.0 --port ${PORT} --workers 1"]

@@ -111,9 +111,9 @@ const BENGALURU_REGION: MapRegion = {
 };
 
 const DEMAND_LEVELS = [
-  { label: "Light", value: 500 },
-  { label: "Normal", value: 2500 },
-  { label: "Rush", value: 4500 },
+  { label: "Light", value: 400 },
+  { label: "Normal", value: 1200 },
+  { label: "Rush", value: 2400 },
 ];
 
 const RAIN_LEVELS = [0, 30, 50, 75];
@@ -152,6 +152,25 @@ function bearingDeg(lat1: number, lon1: number, lat2: number, lon2: number): num
   const y = Math.sin(dLon) * Math.cos(p2);
   const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dLon);
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+/** Smoothly interpolate between two compass bearings (degrees 0..360) along the shortest arc. */
+function lerpAngle(fromDeg: number, toDeg: number, t: number): number {
+  const diff = ((toDeg - fromDeg + 540) % 360) - 180;
+  return (fromDeg + diff * t + 360) % 360;
+}
+
+/** Shift a point forward by `meters` along `headingDeg` so the navigation camera looks ahead of the dot. */
+function offsetPointAlongHeading(
+  lat: number,
+  lon: number,
+  headingDeg: number,
+  meters: number,
+): { latitude: number; longitude: number } {
+  const rad = (headingDeg * Math.PI) / 180;
+  const dLat = (meters * Math.cos(rad)) / 111320;
+  const dLon = (meters * Math.sin(rad)) / (111320 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
+  return { latitude: lat + dLat, longitude: lon + dLon };
 }
 
 /**
@@ -256,11 +275,14 @@ export default function RouteScreen(props: Props) {
   const [lastRerouteTs, setLastRerouteTs] = useState(0);
   const [simDriving, setSimDriving] = useState(false);
   const [simSpeedKmh, setSimSpeedKmh] = useState(0);
+  const [jamHighlightLines, setJamHighlightLines] = useState<[number, number][][]>([]);
   const navSessionIdRef = useRef("");  // set in beginNavigation, one id per trip
-  const simCursorRef = useRef<{ segIdx: number; segProgressKm: number; speedMps: number }>({
+  const lastCameraUpdateRef = useRef(0);
+  const simCursorRef = useRef<{ segIdx: number; segProgressKm: number; speedMps: number; heading: number }>({
     segIdx: 0,
     segProgressKm: 0,
-    speedMps: 6.5,
+    speedMps: 10.5,
+    heading: 0,
   });
   const livePosRef = useRef(livePos);
   const activeNavRouteRef = useRef(activeNavRoute);
@@ -548,18 +570,24 @@ export default function RouteScreen(props: Props) {
     );
   }, [wideLayout]);
 
-  const focusCameraOnPoint = useCallback((lat: number, lon: number, heading = 0) => {
-    mapRef.current?.animateCamera(
-      {
-        center: { latitude: lat, longitude: lon },
-        ...(Platform.OS === "ios"
-          ? { altitude: 1100, pitch: 45 }
-          : { zoom: 16.5, pitch: 45 }),
-        heading,
-      },
-      { duration: reduceMotion ? 0 : 600 },
-    );
-  }, [reduceMotion]);
+  const focusCameraOnPoint = useCallback(
+    (lat: number, lon: number, heading = 0, durationMs = 500) => {
+      // Apple Maps / Google Maps style: shift camera center ~140m ahead along heading
+      // so the blue puck sits cleanly in the lower third above the GO bar, facing down the road.
+      const center = offsetPointAlongHeading(lat, lon, heading, 140);
+      mapRef.current?.animateCamera(
+        {
+          center,
+          ...(Platform.OS === "ios"
+            ? { altitude: 780, pitch: 50 }
+            : { zoom: 17.2, pitch: 50 }),
+          heading,
+        },
+        { duration: reduceMotion ? 0 : durationMs },
+      );
+    },
+    [reduceMotion],
+  );
 
   const navigationInputsRef = useRef({
     originPlace: props.originPlace,
@@ -625,11 +653,13 @@ export default function RouteScreen(props: Props) {
       segIdx: Math.min(bestIdx, Math.max(0, alt.latlon.length - 2)),
       segProgressKm: 0,
       speedMps: simCursorRef.current.speedMps,
+      heading: simCursorRef.current.heading,
     };
     setActiveNavRoute({ latlon: alt.latlon, edges: alt.edges });
     setLastRerouteTs(Date.now() / 1000);
     setDismissedSwitchId(null);
-    setNavStep((prev) => (prev ? { ...prev, recommended_switch: null } : prev));
+    setNavStep((prev) => (prev ? { ...prev, recommended_switch: null, alternatives: [] } : prev));
+    refreshLiveTraffic();
   }, []);
 
   // Start / stop real-time GPS tracking when GO navigation is active
@@ -692,10 +722,10 @@ export default function RouteScreen(props: Props) {
     };
   }, [activeGo]);
 
-  // Realistic simulated drive along activeNavRoute (obeys live congestion speeds, turns, & inertia)
+  // Smooth, realistic simulated drive along activeNavRoute (~12.5 FPS glide, realistic Bengaluru speeds)
   useEffect(() => {
     if (!activeGo || !simDriving) return;
-    const tickMs = 500;
+    const tickMs = 80;
     const dt = tickMs / 1000;
     const id = setInterval(() => {
       const route = activeNavRouteRef.current;
@@ -713,29 +743,28 @@ export default function RouteScreen(props: Props) {
       const pB = pts[cur.segIdx + 1];
       const segKm = Math.max(0.001, haversineKm(pA[0], pA[1], pB[0], pB[1]));
 
-      // Determine realistic target speed based on nearby live congestion + urban cruising
-      let targetMps = 8.4; // ~30 km/h Bengaluru clear arterial cruise
+      // Realistic Bengaluru arterial cruise (~38-42 km/h clear, 22 km/h amber, 14 km/h red jam)
+      let targetMps = 10.8;
       const curLat = pA[0] + (pB[0] - pA[0]) * Math.min(1, cur.segProgressKm / segKm);
       const curLon = pA[1] + (pB[1] - pA[1]) * Math.min(1, cur.segProgressKm / segKm);
 
       const liveSegs = navStepRef.current?.active_live_segments ?? [];
       for (const ls of liveSegs) {
-        if (ls.latlon.length > 0 && haversineKm(curLat, curLon, ls.latlon[0][0], ls.latlon[0][1]) < 0.14) {
-          targetMps = ls.band === "standstill" ? 1.8 : ls.band === "red" ? 2.6 : 4.5;
+        if (ls.latlon.length > 0 && haversineKm(curLat, curLon, ls.latlon[0][0], ls.latlon[0][1]) < 0.12) {
+          targetMps = ls.band === "standstill" ? 3.2 : ls.band === "red" ? 4.0 : 6.2;
           break;
         }
       }
-      // Slow slightly before sharp upcoming turns
+      // Gentle slowdown only for genuinely sharp turns (> 55 deg)
       if (cur.segIdx + 2 < pts.length) {
         const b1 = bearingDeg(pA[0], pA[1], pB[0], pB[1]);
         const b2 = bearingDeg(pB[0], pB[1], pts[cur.segIdx + 2][0], pts[cur.segIdx + 2][1]);
         const turnDeg = Math.abs(((b2 - b1 + 540) % 360) - 180);
-        if (turnDeg > 35) targetMps = Math.min(targetMps, 4.8);
+        if (turnDeg > 55) targetMps = Math.min(targetMps, 7.5);
       }
 
-      // Smooth inertia (realistic acceleration/braking) + subtle speed variance
-      const jitter = (Math.random() - 0.5) * 0.4;
-      cur.speedMps = Math.max(1.4, cur.speedMps + (targetMps + jitter - cur.speedMps) * 0.28);
+      // Smooth inertia for acceleration/braking
+      cur.speedMps = Math.max(2.5, cur.speedMps + (targetMps - cur.speedMps) * 0.12);
       cur.segProgressKm += (cur.speedMps * dt) / 1000;
 
       while (cur.segProgressKm >= segKm && cur.segIdx < pts.length - 1) {
@@ -743,7 +772,7 @@ export default function RouteScreen(props: Props) {
         cur.segIdx += 1;
         if (cur.segIdx >= pts.length - 1) {
           const endPt = pts[pts.length - 1];
-          setLivePos({ latitude: endPt[0], longitude: endPt[1], heading: 0, speedMps: 0 });
+          setLivePos({ latitude: endPt[0], longitude: endPt[1], heading: cur.heading, speedMps: 0 });
           setSimDriving(false);
           setSimSpeedKmh(0);
           return;
@@ -756,10 +785,11 @@ export default function RouteScreen(props: Props) {
       const frac = Math.min(1, cur.segProgressKm / nSegKm);
       const lat = nA[0] + (nB[0] - nA[0]) * frac;
       const lon = nA[1] + (nB[1] - nA[1]) * frac;
-      const heading = bearingDeg(nA[0], nA[1], nB[0], nB[1]);
+      const rawHeading = bearingDeg(nA[0], nA[1], nB[0], nB[1]);
+      cur.heading = lerpAngle(cur.heading, rawHeading, 0.22);
 
       setSimSpeedKmh(Math.round(cur.speedMps * 3.6));
-      setLivePos({ latitude: lat, longitude: lon, heading, speedMps: cur.speedMps });
+      setLivePos({ latitude: lat, longitude: lon, heading: cur.heading, speedMps: cur.speedMps });
     }, tickMs);
 
     return () => clearInterval(id);
@@ -816,11 +846,13 @@ export default function RouteScreen(props: Props) {
     props.destPlace.lon, lastRerouteTs, simDriving,
   ]);
 
-  // Smoothly follow livePos while followUser is enabled during active GO navigation
+  // Smoothly follow livePos while followUser is enabled (throttled to 350ms so camera glides instead of jittering)
   useEffect(() => {
-    if (activeGo && followUser && livePos) {
-      focusCameraOnPoint(livePos.latitude, livePos.longitude, livePos.heading);
-    }
+    if (!activeGo || !followUser || !livePos) return;
+    const now = Date.now();
+    if (now - lastCameraUpdateRef.current < 350) return;
+    lastCameraUpdateRef.current = now;
+    focusCameraOnPoint(livePos.latitude, livePos.longitude, livePos.heading, 420);
   }, [activeGo, focusCameraOnPoint, followUser, livePos]);
 
   useEffect(() => {
@@ -934,21 +966,27 @@ export default function RouteScreen(props: Props) {
 
   const beginNavigation = (route: { idx: number; latlon: [number, number][]; edges?: [number, number, number][] }) => {
     const routeIndex = route.idx;
-    simCursorRef.current = { segIdx: 0, segProgressKm: 0, speedMps: 6.5 };
+    const initHeading =
+      route.latlon.length >= 2
+        ? bearingDeg(route.latlon[0][0], route.latlon[0][1], route.latlon[1][0], route.latlon[1][1])
+        : 0;
+    simCursorRef.current = { segIdx: 0, segProgressKm: 0, speedMps: 10.5, heading: initHeading };
     setActiveNavRoute({ latlon: route.latlon, edges: route.edges ?? [] });
     setNavStep(null);
     setDismissedSwitchId(null);
+    setJamHighlightLines([]);
     const source =
-      props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
+      route.latlon.length > 0
+        ? { latitude: route.latlon[0][0], longitude: route.latlon[0][1] }
+        : props.originPlace.lat !== undefined && props.originPlace.lon !== undefined
         ? { latitude: props.originPlace.lat, longitude: props.originPlace.lon }
-        : safe && safe.latlon.length > 0
-        ? { latitude: safe.latlon[0][0], longitude: safe.latlon[0][1] }
         : null;
     setSelectedIdx(routeIndex);
     setFollowUser(true);
-    setLivePos(source ? { ...source, heading: 0 } : null);
+    setLivePos(source ? { ...source, heading: initHeading, speedMps: 0 } : null);
     lastReroutePosition.current = source;
-    if (source) focusCameraOnPoint(source.latitude, source.longitude, 0);
+    lastCameraUpdateRef.current = Date.now();
+    if (source) focusCameraOnPoint(source.latitude, source.longitude, initHeading, 650);
     setActiveGo(true);
   };
 
@@ -1175,21 +1213,45 @@ export default function RouteScreen(props: Props) {
         id: `live-traffic-${idx}`,
         coordinates: seg.latlon.map(toMapPoint),
         color: segColor,
-        width: 4,
-        opacity: 0.78,
+        width: 6,
+        opacity: 0.9,
+      });
+    });
+  }
+  if (activeGo && jamHighlightLines.length > 0) {
+    jamHighlightLines.forEach((coords, idx) => {
+      mapLines.push({
+        id: `injected-jam-persist-${idx}`,
+        coordinates: coords.map(toMapPoint),
+        color: theme.red,
+        width: 6.5,
+        opacity: 0.92,
       });
     });
   }
   const displayActiveLatlon = activeGo && activeNavRoute ? activeNavRoute.latlon : activeCard?.latlon;
-  if (activeGo && navStep?.alternatives?.length) {
+  // In GO mode, only show alternative routes when a jam/flood is ahead or a switch is recommended
+  const showDynAlts =
+    activeGo &&
+    Boolean(
+      navStep?.recommended_switch ||
+        (navStep?.jam_ahead_min ?? 0) >= 2 ||
+        navStep?.flood_ahead,
+    );
+  const visibleDynAlts = showDynAlts
+    ? navStep?.recommended_switch
+      ? [navStep.recommended_switch]
+      : (navStep?.alternatives ?? []).slice(0, 1)
+    : [];
+  if (visibleDynAlts.length > 0) {
     // eslint-disable-next-line react-hooks/refs -- onPress runs only when the line is tapped, never during render
-    navStep.alternatives.forEach((alt) => {
+    visibleDynAlts.forEach((alt) => {
       mapLines.push({
         id: `dyn-alt-${alt.id}`,
         coordinates: alt.latlon.map(toMapPoint),
         color: theme.routeAlt,
         width: 5,
-        opacity: 0.72,
+        opacity: 0.78,
         onPress: () => handleSwitchToAlternative(alt),
       });
     });
@@ -1254,12 +1316,12 @@ export default function RouteScreen(props: Props) {
               coordinate: point,
               minutes: route.min,
               label: route.unsafe
-                ? `Unsafe ${route.idx + 1} · no vehicles assigned`
-                : route.vehiclesPerHour !== undefined
-                ? `Route ${route.idx + 1} · ${route.vehiclesPerHour.toLocaleString("en-IN")} veh/hr`
+                ? `Unsafe · avoid`
+                : routeCards.length > 1 && route.share !== undefined && route.share > 0
+                ? `Route ${route.idx + 1} · ${Math.round(route.share * 100)}%`
                 : hasDetour
-                ? `Route ${route.key}`
-                : "Your route",
+                ? `Route ${route.idx + 1}`
+                : "Fastest",
               selected,
               color: selected ? theme.routeSelected : theme.surface,
               textColor: selected ? "#fff" : theme.text,
@@ -1268,8 +1330,8 @@ export default function RouteScreen(props: Props) {
             },
           ];
         })
-      : !pinTarget && activeGo && navStep?.alternatives?.length
-      ? navStep.alternatives.flatMap((alt) => {
+      : !pinTarget && activeGo && visibleDynAlts.length > 0
+      ? visibleDynAlts.flatMap((alt) => {
           const point = midpoint(alt.latlon);
           if (!point) return [];
           const faster = alt.delta_min < -0.5;
@@ -1525,23 +1587,6 @@ export default function RouteScreen(props: Props) {
                 <Text style={[styles.layerTxt, { color: theme.text }]}>Dark map</Text>
                 <Switch value={props.darkMode} onValueChange={props.onToggleDarkMode} />
               </View>
-              {Platform.OS === "web" && wideLayout && (
-                <>
-                  <View style={[styles.hairline, { backgroundColor: theme.border }]} />
-                  <Pressable
-                    accessibilityRole="link"
-                    accessibilityLabel="Open desktop engineering tools"
-                    onPress={() => {
-                      if (typeof window !== "undefined") window.location.assign("/legacy/");
-                    }}
-                    style={styles.legacyToolsLink}
-                  >
-                    <Ionicons name="construct-outline" size={16} color={theme.accent} />
-                    <Text style={[styles.layerTxt, { color: theme.text }]}>Engineering tools</Text>
-                    <Ionicons name="chevron-forward" size={14} color={theme.muted} />
-                  </Pressable>
-                </>
-              )}
             </GlassSurface>
           )}
         </View>
@@ -1700,7 +1745,8 @@ export default function RouteScreen(props: Props) {
                 accessibilityLabel="Re-center map on live location"
                 onPress={() => {
                   setFollowUser(true);
-                  focusCameraOnPoint(livePos.latitude, livePos.longitude, livePos.heading);
+                  lastCameraUpdateRef.current = Date.now();
+                  focusCameraOnPoint(livePos.latitude, livePos.longitude, livePos.heading, 450);
                 }}
               >
                 <GlassSurface theme={theme} style={styles.recenterPill}>
@@ -1710,31 +1756,39 @@ export default function RouteScreen(props: Props) {
               </Pressable>
             )}
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={simDriving ? "Pause simulated drive" : "Start realistic simulated drive"}
-              onPress={() => setSimDriving((v) => !v)}
-            >
-              <GlassSurface theme={theme} style={styles.recenterPill}>
-                <Ionicons
-                  name={simDriving ? "pause" : "car-sport-outline"}
-                  size={16}
-                  color={simDriving ? theme.amber : theme.accent}
-                />
-                <Text style={[styles.recenterTxt, { color: simDriving ? theme.amber : theme.accent }]}>
-                  {simDriving ? `Sim ${simSpeedKmh} km/h` : "Simulate drive"}
-                </Text>
-              </GlassSurface>
-            </Pressable>
+            {liveTraffic?.show_simulate_drive !== false && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={simDriving ? "Pause simulated drive" : "Start realistic simulated drive"}
+                onPress={() => setSimDriving((v) => !v)}
+              >
+                <GlassSurface theme={theme} style={styles.recenterPill}>
+                  <Ionicons
+                    name={simDriving ? "pause" : "car-sport-outline"}
+                    size={16}
+                    color={simDriving ? theme.amber : theme.accent}
+                  />
+                  <Text style={[styles.recenterTxt, { color: simDriving ? theme.amber : theme.accent }]}>
+                    {simDriving ? `Sim ${simSpeedKmh} km/h` : "Simulate drive"}
+                  </Text>
+                </GlassSurface>
+              </Pressable>
+            )}
 
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Inject simulated live jam ahead on current route"
               onPress={async () => {
                 const edges = activeNavRoute?.edges ?? activeCard.edges ?? [];
+                const pts = activeNavRoute?.latlon ?? activeCard.latlon;
                 if (edges.length < 4) return;
                 const start = Math.max(1, Math.floor(edges.length * 0.25));
                 const end = Math.min(edges.length, Math.max(start + 3, Math.floor(edges.length * 0.6)));
+                if (pts.length >= 4) {
+                  const pStart = Math.max(1, Math.floor(pts.length * 0.25));
+                  const pEnd = Math.min(pts.length, Math.max(pStart + 2, Math.floor(pts.length * 0.6)));
+                  setJamHighlightLines((prev) => [...prev, pts.slice(pStart, pEnd)]);
+                }
                 try {
                   await controlTrafficSim(props.baseUrl, {
                     action: "inject_route",
@@ -2277,22 +2331,23 @@ export default function RouteScreen(props: Props) {
                               {`Route starts and ends on main roads: ${accessNote}. Use local streets for that part.`}
                             </Text>
                           ) : null}
-                          {!rc.unsafe && rc.vehiclesPerHour !== undefined && (
+                          {!rc.unsafe && rc.trafficStatus && (
                             <Text
                               style={[
                                 styles.routeCardNote,
                                 {
-                                  color: rc.vehiclesPerHour > 0 && rc.trafficStatus
-                                    ? theme[rc.trafficStatus]
-                                    : theme.muted,
-                                  fontWeight: "700",
+                                  color: theme[rc.trafficStatus],
+                                  fontWeight: "600",
                                 },
                               ]}
                             >
-                              Assigned: {rc.vehiclesPerHour.toLocaleString("en-IN")} vehicles/hour
-                              {rc.share !== undefined ? ` (${Math.round(rc.share * 100)}%)` : ""}
-                              {rc.vehiclesPerHour > 0 && rc.trafficStatus
-                                ? ` · ${TRAFFIC_STATUS_LABEL[rc.trafficStatus]} (index ${rc.congestionIndex?.toFixed(2) ?? "0.00"})`
+                              {rc.trafficStatus === "red"
+                                ? "Heavy traffic"
+                                : rc.trafficStatus === "amber"
+                                ? "Moderate traffic"
+                                : "Smooth traffic"}
+                              {routeCards.length > 1 && rc.share !== undefined && rc.share > 0
+                                ? ` · ${Math.round(rc.share * 100)}% load-balanced`
                                 : ""}
                             </Text>
                           )}
