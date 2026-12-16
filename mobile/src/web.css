@@ -83,19 +83,20 @@ body {
 
 .live-map-pin {
   display: flex;
-  width: 26px;
-  height: 26px;
+  width: 44px;
+  height: 44px;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: rgb(0 122 255 / 25%);
+  background: rgb(0 122 255 / 28%);
 }
 
 .live-map-pin span {
-  width: 14px;
-  height: 14px;
-  border: 3px solid #fff;
+  width: 20px;
+  height: 20px;
+  border: 3.5px solid #fff;
   border-radius: 50%;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 35%);
 }
 
 .route-map-bubble {

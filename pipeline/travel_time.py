@@ -87,23 +87,26 @@ def rain_factor(rain_mm_h):
     return 1.0 + min(0.20, 0.20 * (r / 50.0) ** 0.7)
 
 
-def edge_seconds(d, hour, rain_mm_h=0.0, is_slow=False, is_heavy=False):
-    """Realistic travel seconds for one graph edge dict `d`."""
-    kind = _road_kind(d.get("highway"))
-    length_m = max(0.0, float(d.get("length", 0.0)))
-    raw_t = max(0.0, float(d.get("travel_time", 0.0)))
-    # Cap unrealistic OSM speeds to Bengaluru urban ceilings
-    max_mps = MAX_SPEED_KMH.get(kind, DEFAULT_MAX_SPEED_KMH) / 3.6
-    base_t = max(raw_t, length_m / max_mps) if length_m > 0 else raw_t
+def edge_seconds(d, hour, rain_mm_h=0.0, is_slow=False, is_heavy=False, live_s=None):
+    """Realistic travel seconds for one graph edge dict `d` (uses fused `live_s` when available)."""
+    if live_s is not None and live_s > 0:
+        t = float(live_s)
+    else:
+        kind = _road_kind(d.get("highway"))
+        length_m = max(0.0, float(d.get("length", 0.0)))
+        raw_t = max(0.0, float(d.get("travel_time", 0.0)))
+        # Cap unrealistic OSM speeds to Bengaluru urban ceilings
+        max_mps = MAX_SPEED_KMH.get(kind, DEFAULT_MAX_SPEED_KMH) / 3.6
+        base_t = max(raw_t, length_m / max_mps) if length_m > 0 else raw_t
 
-    h = int(hour) % 24
-    load = HOURLY_LOAD[h]
-    t = base_t * slowdown(kind, h)
-    # Add modest junction/signal delay on non-motorway segments
-    if kind != "motorway" and length_m >= 40.0:
-        t += JUNCTION_DELAY_NIGHT_S + (JUNCTION_DELAY_PEAK_S - JUNCTION_DELAY_NIGHT_S) * load
+        h = int(hour) % 24
+        load = HOURLY_LOAD[h]
+        t = base_t * slowdown(kind, h)
+        # Add modest junction/signal delay on non-motorway segments
+        if kind != "motorway" and length_m >= 40.0:
+            t += JUNCTION_DELAY_NIGHT_S + (JUNCTION_DELAY_PEAK_S - JUNCTION_DELAY_NIGHT_S) * load
 
-    t *= rain_factor(rain_mm_h)
+        t *= rain_factor(rain_mm_h)
     if is_heavy:
         t *= RED_TRAVERSAL_MULT
     elif is_slow:
@@ -111,12 +114,15 @@ def edge_seconds(d, hour, rain_mm_h=0.0, is_slow=False, is_heavy=False):
     return t
 
 
-def typical_minutes(g, edges, hour, rain_mm_h=0.0, slow=frozenset(), heavy=frozenset()):
+def typical_minutes(g, edges, hour, rain_mm_h=0.0, slow=frozenset(), heavy=frozenset(), live_times=None):
     """(free_flow_min, typical_min, low_min, high_min) for a list of (u, v, key) edges."""
     free = typical = 0.0
     for e in edges:
         d = g.edges[e]
         free += max(0.0, float(d.get("travel_time", 0.0)))
-        typical += edge_seconds(d, hour, rain_mm_h=rain_mm_h, is_slow=(e in slow), is_heavy=(e in heavy))
+        live_s = live_times.get(e) if live_times else None
+        typical += edge_seconds(
+            d, hour, rain_mm_h=rain_mm_h, is_slow=(e in slow), is_heavy=(e in heavy), live_s=live_s
+        )
     free, typical = free / 60.0, typical / 60.0
     return free, typical, typical * RANGE_LOW, typical * RANGE_HIGH

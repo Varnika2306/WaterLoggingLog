@@ -4,9 +4,12 @@ import {
   AssessResponse,
   GeoResult,
   HealthResponse,
+  LiveTrafficResponse,
   MetaResponse,
   MlLiveResponse,
   MlReplayResponse,
+  NavStepRequest,
+  NavStepResponse,
 } from "./types";
 
 const ENV_API_URL =
@@ -63,6 +66,8 @@ async function requestJson<T>(url: string, init?: RequestInit, timeoutMs = 45000
       ...init,
       headers: {
         "bypass-tunnel-reminder": "true",
+        // Without it the server reads a JSON body as plain text and rejects it (422).
+        ...(typeof init?.body === "string" ? { "Content-Type": "application/json" } : {}),
         ...(init?.headers || {}),
       },
       signal: controller.signal,
@@ -162,4 +167,39 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function fetchLiveTraffic(baseUrl: string): Promise<LiveTrafficResponse> {
+  return requestJson<LiveTrafficResponse>(`${cleanUrl(baseUrl)}/api/traffic/live`, undefined, 10000);
+}
+
+// Demo key for servers that lock the simulator (WL_DEMO_KEY); typed once in Settings.
+let demoKey = "";
+export function setDemoKey(key: string) {
+  demoKey = key.trim();
+}
+
+export function controlTrafficSim(
+  baseUrl: string,
+  payload: {
+    action: "start" | "stop" | "inject_preset" | "inject_route" | "clear";
+    n_vehicles?: number;
+    preset?: string;
+    edges?: [number, number, number][];
+    speed_kmh?: number;
+    label?: string;
+  },
+): Promise<any> {
+  return requestJson<any>(`${cleanUrl(baseUrl)}/api/traffic/sim`, {
+    method: "POST",
+    headers: demoKey ? { "X-Demo-Key": demoKey } : undefined,
+    body: JSON.stringify(payload),
+  }, 15000);
+}
+
+export function postNavigationStep(baseUrl: string, payload: NavStepRequest): Promise<NavStepResponse> {
+  return requestJson<NavStepResponse>(`${cleanUrl(baseUrl)}/api/navigation/step`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }, 15000);
 }

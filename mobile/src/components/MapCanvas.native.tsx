@@ -65,6 +65,8 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
           coordinates={line.coordinates}
           strokeColor={colorWithOpacity(line.color, line.opacity)}
           strokeWidth={line.width}
+          lineCap="round"
+          lineJoin="round"
           lineDashPattern={line.dashPattern}
           tappable={Boolean(line.onPress)}
           onPress={line.onPress}
@@ -107,7 +109,7 @@ const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas
             <Text style={[styles.bubbleMinutes, { color: bubble.textColor }]}>
               {bubble.minutes} min
             </Text>
-            {bubble.selected && <Text style={styles.bubbleLabel}>{bubble.label}</Text>}
+            <Text style={[styles.bubbleLabel, { color: bubble.textColor }]}>{bubble.label}</Text>
           </View>
         </Marker>
       ))}
@@ -163,7 +165,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   bubbleMinutes: { fontSize: 13, fontWeight: "700" },
-  bubbleLabel: { fontSize: 11, color: "rgba(255,255,255,0.92)", fontWeight: "500" },
+  bubbleLabel: { fontSize: 11, fontWeight: "500" },
   hotspotWrap: { alignItems: "center", paddingBottom: 2 },
   hotspotHead: {
     width: 22,
@@ -246,19 +248,24 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   liveHalo: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: "rgba(0,122,255,0.25)",
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "rgba(0,122,255,0.28)",
     alignItems: "center",
     justifyContent: "center",
   },
   liveCore: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 3,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 3.5,
     borderColor: "#fff",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    elevation: 6,
   },
 });
 

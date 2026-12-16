@@ -1,0 +1,29 @@
+name: CI — Verify Frontend & Production Web Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install dependencies
+        working-directory: mobile
+        run: npm ci
+      - name: TypeScript type-check
+        working-directory: mobile
+        run: npx tsc --noEmit
+      - name: Production Expo Web export
+        working-directory: mobile
+        env:
+          EXPO_NO_TELEMETRY: "1"
+        run: npm run export:web

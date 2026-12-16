@@ -74,3 +74,87 @@ def test_congestion_stays_inside_the_bpr_calibration():
     ceiling = free[0] * (1 + traffic.BPR_ALPHA * traffic.MAX_V_C ** traffic.BPR_BETA)
     assert jam[0] <= ceiling + 1e-6, f"{jam[0]:.2f} min exceeds the {ceiling:.2f} min ceiling"
     assert jam[0] > free[0], "some congestion must remain at the maximum demand"
+
+
+def test_heavier_simulated_traffic_increases_route_time():
+    g = line()
+    route = [(i, i + 1, 0) for i in range(4)]
+    _, typical, _ = traffic.split(g, [route], 2500, congestion_scale=1.0)
+    _, heavy, _ = traffic.split(g, [route], 2500, congestion_scale=1.5)
+    assert heavy[0] > typical[0]
+
+
+def test_vehicle_assignments_are_integer_and_sum_to_demand():
+    counts = traffic.allocate_vehicles(10, np.array([0.333, 0.333, 0.334]))
+    assert counts.tolist() == [3, 3, 4]
+    assert counts.sum() == 10
+
+
+def test_zero_demand_assigns_no_vehicles():
+    assert traffic.allocate_vehicles(0, np.array([0.6, 0.4])).tolist() == [0, 0]
+
+
+def two_routes(fast_s=60.0, slow_s=180.0, lanes_fast="4", lanes_slow="2"):
+    g = nx.MultiDiGraph()
+    for node in range(4):
+        g.add_node(node, x=77.50 + node * 0.01, y=12.90)
+    g.add_edge(0, 1, 0, highway="primary", length=1000.0, travel_time=fast_s, lanes=lanes_fast)
+    g.add_edge(1, 3, 0, highway="primary", length=1000.0, travel_time=fast_s, lanes=lanes_fast)
+    g.add_edge(0, 2, 0, highway="primary", length=1000.0, travel_time=slow_s, lanes=lanes_slow)
+    g.add_edge(2, 3, 0, highway="primary", length=1000.0, travel_time=slow_s, lanes=lanes_slow)
+    return g, [[(0, 1, 0), (1, 3, 0)], [(0, 2, 0), (2, 3, 0)]]
+
+
+def test_route_share_cap_is_not_applied_on_an_uncongested_road():
+    """100 drivers on a 4-lane road: capping would only send 20 of them to a road 4 minutes slower."""
+    g, routes = two_routes()
+    shares, minutes, _ = traffic.split(g, routes, 100, max_route_share=0.8)
+    assert shares[0] > 0.99
+    assert np.isclose(shares.sum(), 1)
+
+
+def test_route_share_cap_spreads_demand_when_the_main_route_is_busy_and_the_cost_is_small():
+    """A congested main road and an alternative only slightly slower: the cap moves drivers off it."""
+    g, routes = two_routes(fast_s=100.0, slow_s=115.0, lanes_fast="2", lanes_slow="2")
+    uncapped, eq_min, _ = traffic.split(g, routes, 1600, max_route_share=1.0)
+    shares, cap_min, _ = traffic.split(g, routes, 1600, max_route_share=0.8)
+    assert uncapped.max() > 0.8, "the test needs an equilibrium above the cap"
+    assert shares.max() <= 0.8 + 1e-9
+    assert cap_min[shares > 1e-9].max() <= eq_min[uncapped > 1e-9].max() * (1 + traffic.CAP_SLACK) + 1e-9
+
+
+def test_route_share_cap_is_skipped_when_it_would_make_trips_much_slower():
+    """A busy main road but an alternative twice as long: moving 20% there costs far more than 10%."""
+    g, routes = two_routes(fast_s=100.0, slow_s=300.0, lanes_fast="2", lanes_slow="2")
+    uncapped, _, _ = traffic.split(g, routes, 1600, max_route_share=1.0)
+    shares, _, _ = traffic.split(g, routes, 1600, max_route_share=0.8)
+    assert np.allclose(shares, uncapped)
+
+
+def test_route_colour_ignores_streets_every_route_shares():
+    """An unused route must not turn red because the shared start street is full."""
+    g = nx.MultiDiGraph()
+    g.add_edge(0, 1, 0, highway="tertiary", length=200.0, travel_time=20.0, lanes="1")  # shared start, 1 lane
+    g.add_edge(1, 2, 0, highway="primary", length=1000.0, travel_time=60.0, lanes="4")
+    g.add_edge(1, 3, 0, highway="primary", length=1000.0, travel_time=80.0, lanes="4")
+    routes = [[(0, 1, 0), (1, 2, 0)], [(0, 1, 0), (1, 3, 0)]]
+    vc = traffic.route_vc(g, routes, [2000, 0])
+    assert vc[1] == 0.0, "the unused route carries nothing on its own streets"
+    assert traffic.congestion_status(vc[1]) == "green"
+
+
+def test_congestion_status_uses_vc_color_bands():
+    assert traffic.congestion_status(0.6) == "green"
+    assert traffic.congestion_status(0.7) == "amber"
+    assert traffic.congestion_status(1.0) == "red"
+
+
+def test_route_vc_reflects_assigned_vehicles_and_segment_capacity():
+    g = nx.MultiDiGraph()
+    g.add_edge(0, 1, 0, highway="primary", length=1000.0, travel_time=60.0, lanes="2")
+    g.add_edge(2, 3, 0, highway="secondary", length=1000.0, travel_time=60.0, lanes="2")
+    routes = [[(0, 1, 0)], [(2, 3, 0)]]
+
+    vc = traffic.route_vc(g, routes, [1500, 600])
+
+    assert np.allclose(vc, [1.0, 0.5])

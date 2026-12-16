@@ -1,7 +1,9 @@
-"""Web dashboard: JSON API over the pipeline plus the static frontend in web/.
+"""Production API & unified Expo Web server for Bengaluru Waterlogging Early-Warning.
 
     .venv\\Scripts\\python server.py      -> http://localhost:8000
 """
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 import json
 import os
 import socket
@@ -15,9 +17,10 @@ import lightgbm as lgb
 import pandas as pd
 import requests
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from sklearn.metrics import roc_auc_score
@@ -26,27 +29,48 @@ import config
 from pipeline import drain_graph
 from pipeline import rain as rainfeed
 from pipeline import traffic, travel_time
+from pipeline.live_traffic import LiveTrafficEngine
 from pipeline.risk import DrainModel, rule_baseline
 from pipeline.routing import PLACES, Router
+from pipeline.traffic_sim import TrafficSimulator
 
 sys.path.append(str(config.ROOT / "combined_models"))
 import live_features  # noqa: E402  same feature code as combined_models/live_model.py
 
-LEGACY_WEB = config.ROOT / "web"
-# The unified Expo web build (cd mobile && npx expo export -p web). Used when it exists;
-# otherwise the old web/ page is served so nothing breaks before the first build.
+# The unified Expo web build (cd mobile && npm run export:web).
 UNIFIED_WEB = config.ROOT / "mobile" / "dist"
-WEB = UNIFIED_WEB if (UNIFIED_WEB / "index.html").exists() else LEGACY_WEB
+IS_PROD = os.environ.get("WL_ENV", "").strip().lower() == "production"
+# Hide the "Simulate drive" button in production by default (set WL_SHOW_SIMULATE_DRIVE=1 to enable).
+SHOW_SIMULATE_DRIVE = os.environ.get("WL_SHOW_SIMULATE_DRIVE", "0" if IS_PROD else "1") == "1"
+BOOT_TIME = time.time()
+_WARMED_UP = False
 OUTLOOK_DAYS = (1, 2, 3)
 FORECAST_TTL_S = 1800
 
 model = DrainModel()
 router = Router()
+live_traffic = LiveTrafficEngine(router.g)
+traffic_sim = TrafficSimulator(router, live_traffic)  # OFF by default
 culverts = {f"{u}-{v}": (u, v, label) for (u, v), label in model.culvert_options().items()}
 _forecast = {"at": 0.0, "data": None}
 _wards_geojson = None
 
-app = FastAPI(title="Bengaluru Waterlogging Early-Warning")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    warmup()
+    yield
+
+
+app = FastAPI(
+    title="Bengaluru Waterlogging Early-Warning",
+    docs_url=None if IS_PROD else "/docs",
+    redoc_url=None if IS_PROD else "/redoc",
+    openapi_url=None if IS_PROD else "/openapi.json",
+    lifespan=lifespan,
+)
+# Compress JSON/GeoJSON responses (/api/assess, /api/drains, /api/wards) by ~70-85% for mobile networks.
+app.add_middleware(GZipMiddleware, minimum_size=500)
 # Permissive by default, so the Expo web build, a localtunnel URL and a phone on the same Wi-Fi all
 # work out of the box. A deployment narrows it with e.g. WL_CORS_ORIGINS="https://app.example.com".
 CORS_ORIGINS = [o.strip() for o in os.environ.get("WL_CORS_ORIGINS", "*").split(",") if o.strip()]
@@ -57,11 +81,71 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Sliding-window per-IP rate limit on compute/proxy/telemetry endpoints + security & cache headers.
+RATE_LIMIT_RPM = int(os.environ.get("WL_RATE_LIMIT_RPM", "60"))
+RATE_LIMIT_PATHS = (
+    "/api/assess",
+    "/api/geocode",
+    "/api/reverse",
+    "/api/navigation/step",
+    "/api/telemetry/ping",
+    "/api/traffic/sim",
+)
+_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+@app.middleware("http")
+async def production_middleware(request: Request, call_next):
+    path = request.url.path
+    t0 = time.monotonic()
+    if RATE_LIMIT_RPM > 0 and path in RATE_LIMIT_PATHS:
+        ip = _client_ip(request)
+        if ip not in ("127.0.0.1", "::1", "localhost") or os.environ.get("WL_RATE_LIMIT_LOCAL") == "1":
+            now = time.monotonic()
+            q = _rate_buckets[ip]
+            while q and now - q[0] > 60.0:
+                q.popleft()
+            if len(q) >= RATE_LIMIT_RPM:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Rate limit exceeded. Please wait a moment and try again."},
+                    headers={"Retry-After": "15"},
+                )
+            q.append(now)
+
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(self)")
+    if path.startswith("/_expo/static/"):
+        response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+    elif path in ("/api/meta", "/api/drains", "/api/wards"):
+        response.headers.setdefault("Cache-Control", "public, max-age=300")
+    if path.startswith("/api/") and path != "/api/health":
+        ms = round((time.monotonic() - t0) * 1000)
+        print(f"[api] {request.method} {path} {response.status_code} {ms}ms", flush=True)
+    return response
+
 
 @app.get("/api/health")
 def health():
-    """Lightweight connectivity check for desktop and Expo mobile clients."""
-    return {"status": "ok", "service": "waterlogging-engine", "places": len(PLACES)}
+    """Lightweight readiness & connectivity check for Azure Container Apps and mobile clients."""
+    return {
+        "status": "ok",
+        "ready": _WARMED_UP,
+        "env": "production" if IS_PROD else "development",
+        "uptime_s": round(time.time() - BOOT_TIME, 1),
+        "service": "waterlogging-engine",
+        "places": len(PLACES),
+        "show_simulate_drive": SHOW_SIMULATE_DRIVE,
+    }
 
 
 _geo_cache = {}
@@ -190,10 +274,36 @@ def bias_factor():
     return round(float(pd.read_csv(f).ratio.median()), 1) if f.exists() else 1.0
 
 
+# The last successful forecasts are kept on disk (cache/ is git-ignored), so a demo still works when
+# Open-Meteo is down or the venue has no internet: the dashboard then shows the older fetch time.
+FORECAST_CACHE = config.ROOT / "cache" / "forecast_outlook.pkl"
+LIVE_HOURLY_CACHE = config.ROOT / "cache" / "live_hourly.csv"
+
+
+def fetched_label(ts):
+    """HH:MM for a forecast fetched today, '15 Dec 18:05' for an older saved one."""
+    lt = time.localtime(ts)
+    return time.strftime("%H:%M" if time.strftime("%Y%m%d", lt) == time.strftime("%Y%m%d") else "%d %b %H:%M", lt)
+
+
 def live_forecast():
     if _forecast["data"] is None or time.time() - _forecast["at"] > FORECAST_TTL_S:
-        _forecast["data"] = rainfeed.forecast_outlook(pd.read_csv(config.HOTSPOTS_CSV), days=1 + len(OUTLOOK_DAYS))
-        _forecast["at"] = time.time()
+        try:
+            _forecast["data"] = rainfeed.forecast_outlook(pd.read_csv(config.HOTSPOTS_CSV), days=1 + len(OUTLOOK_DAYS))
+            _forecast["at"] = time.time()
+            try:
+                FORECAST_CACHE.parent.mkdir(exist_ok=True)
+                pd.to_pickle({"data": _forecast["data"], "at": _forecast["at"]}, FORECAST_CACHE)
+            except OSError:
+                pass
+        except Exception:
+            if _forecast["data"] is not None:
+                return _forecast["data"], _forecast["at"]
+            if FORECAST_CACHE.exists():
+                saved = pd.read_pickle(FORECAST_CACHE)
+                _forecast.update(data=saved["data"], at=saved["at"])
+                return _forecast["data"], _forecast["at"]
+            raise
     return _forecast["data"], _forecast["at"]
 
 
@@ -224,32 +334,50 @@ def live_hourly(cells):
     params = {"latitude": ",".join(c.split("_")[0] for c in cells), "longitude": ",".join(c.split("_")[1] for c in cells),
               "hourly": "precipitation,soil_moisture_0_to_7cm", "past_days": live_features.HISTORY_DAYS,
               "forecast_days": LIVE_DAYS, "timezone": "Asia/Kolkata"}
-    r = requests.get(LIVE_URL, params=params, timeout=60)
-    r.raise_for_status()
-    data = r.json()
-    return pd.concat(pd.DataFrame({"time": loc["hourly"]["time"], "cell": c, "mm": loc["hourly"]["precipitation"],
-                                   "sm": loc["hourly"]["soil_moisture_0_to_7cm"]})
-                     for c, loc in zip(cells, data if isinstance(data, list) else [data]))
+    try:
+        r = requests.get(LIVE_URL, params=params, timeout=30)
+        r.raise_for_status()
+        data = r.json()
+        hourly = pd.concat(pd.DataFrame({"time": loc["hourly"]["time"], "cell": c, "mm": loc["hourly"]["precipitation"],
+                                         "sm": loc["hourly"]["soil_moisture_0_to_7cm"]})
+                           for c, loc in zip(cells, data if isinstance(data, list) else [data]))
+    except Exception:
+        if not LIVE_HOURLY_CACHE.exists():
+            raise
+        _live["fetched_at"] = LIVE_HOURLY_CACHE.stat().st_mtime  # an older saved forecast
+        return pd.read_csv(LIVE_HOURLY_CACHE)
+    _live["fetched_at"] = time.time()
+    try:
+        LIVE_HOURLY_CACHE.parent.mkdir(exist_ok=True)
+        hourly.to_csv(LIVE_HOURLY_CACHE, index=False)
+    except OSError:
+        pass
+    return hourly
 
 
 def ml_live_rows():
     """Every ward scored for today and the next 3 days. Refreshed with the forecast every 30 minutes."""
     if _live["rows"] is None or time.time() - _live["at"] > FORECAST_TTL_S:
-        bst, meta, static = live_model()
-        today = pd.Timestamp.now(tz="Asia/Kolkata").normalize().tz_localize(None)
-        dates = [today + pd.Timedelta(days=k) for k in range(LIVE_DAYS)]
-        hourly = live_hourly(sorted(static.cell.unique()))
-        _, filled = live_features.fill_gaps(hourly)  # live_rows fills them; count them for the dashboard
-        rows = live_features.live_rows(hourly, static, dates)
-        if rows.empty:
-            raise HTTPException(503, "ML forecast unavailable: the forecast came back incomplete")
-        rows["prob"] = bst.predict(rows[live_features.FEATURES])
-        _live["gaps_filled"] = filled
-        lv = meta["risk_levels"]
-        rows["level"] = live_features.risk_level(rows.prob.to_numpy(), lv["high"], lv["medium"], rows.rain_3d.to_numpy())
-        rows["day"] = (rows.date - today).dt.days
-        _live.update(rows=rows, at=time.time())
-    return _live["rows"], _live["at"]
+        try:
+            bst, meta, static = live_model()
+            today = pd.Timestamp.now(tz="Asia/Kolkata").normalize().tz_localize(None)
+            dates = [today + pd.Timedelta(days=k) for k in range(LIVE_DAYS)]
+            hourly = live_hourly(sorted(static.cell.unique()))
+            _, filled = live_features.fill_gaps(hourly)  # live_rows fills them; count them for the dashboard
+            rows = live_features.live_rows(hourly, static, dates)
+            if rows.empty:
+                raise HTTPException(503, "ML forecast unavailable: the forecast came back incomplete")
+            rows["prob"] = bst.predict(rows[live_features.FEATURES])
+            _live["gaps_filled"] = filled
+            lv = meta["risk_levels"]
+            rows["level"] = live_features.risk_level(rows.prob.to_numpy(), lv["high"], lv["medium"], rows.rain_3d.to_numpy())
+            rows["day"] = (rows.date - today).dt.days
+            _live.update(rows=rows, at=time.time())
+        except Exception:
+            if _live["rows"] is not None:
+                return _live["rows"], _live.get("fetched_at", _live["at"])
+            raise
+    return _live["rows"], _live.get("fetched_at", _live["at"])
 
 
 def hotspot_wards():
@@ -297,7 +425,7 @@ def ml_day_levels(q):
     date = rows[rows.day == day].date.iloc[0].strftime("%Y-%m-%d")
     return by_day, day, meta["n_train_positive"] / meta["n_train_rows"], {
         "source": "live", "day": day, "label": DAY_LABELS[day], "date": date, "model": "live forecast model",
-        "fetched_at": time.strftime("%H:%M", time.localtime(fetched)), "gaps_filled": _live.get("gaps_filled", 0)}
+        "fetched_at": fetched_label(fetched), "gaps_filled": _live.get("gaps_filled", 0)}
 
 
 MAX_SNAP_M = 1500  # a point farther than this from the road graph gets no honest route time
@@ -310,6 +438,10 @@ class Query(BaseModel):
     ml_day: int = Field(0, ge=0, le=3)                         # live ML: 0 = today .. 3 days ahead
     ml_date: Optional[str] = Field(None, max_length=10)        # replay: YYYY-MM-DD, Jan 2024 - Jun 2025
     demand: int = Field(2500, ge=0, le=10000)                  # drivers per hour making this trip
+    traffic_period: Literal["current", "off_peak", "morning_peak", "evening_peak"] = "current"
+    traffic_level: Literal["light", "typical", "heavy"] = "typical"
+    max_routes: int = Field(3, ge=1, le=3)
+    max_route_share: float = Field(0.8, ge=0.5, le=1.0)
     rain_today: float = Field(30, ge=0, le=300)                # mm/h
     rain_later: float = Field(0, ge=0, le=300)
     later_day: int = Field(2, ge=1, le=3)
@@ -393,7 +525,7 @@ def assess(q: Query):
         outlook = {k: {h: v[k][0] * factor for h, v in fc.items()} for k in OUTLOOK_DAYS}
         peak = max(fc, key=lambda h: fc[h][0][0])
         forecast_info = {
-            "factor": factor, "fetched_at": time.strftime("%H:%M", time.localtime(fetched)),
+            "factor": factor, "fetched_at": fetched_label(fetched),
             "peak_raw_mm_h": fc[peak][0][0], "peak_hotspot": model.names[peak],
             "peak_time": fc[peak][0][1].strftime("%a %H:%M") if fc[peak][0][0] > 0 else None,
             "daily_peaks": [{"day": k, "max_mm_h": round(max(v[k][0] for v in fc.values()) * factor, 1)}
@@ -433,12 +565,18 @@ def assess(q: Query):
 
     # For replay / future forecast days, evaluate at representative evening commute hour (18:00)
     # rather than whatever late-night clock the server happens to be running at.
-    eta_hour = 18 if (q.mode == "replay" or (q.mode == "live" and q.ml_day > 0)) else travel_time.now_hour()
+    period_hours = {"off_peak": 14, "morning_peak": 8, "evening_peak": 18}
+    default_hour = 18 if (q.mode == "replay" or (q.mode == "live" and q.ml_day > 0)) else travel_time.now_hour()
+    eta_hour = period_hours.get(q.traffic_period, default_hour)
     rain_avg = (
         float(np.mean(list(rain.values()))) if isinstance(rain, dict) and rain
         else (25.0 if q.mode == "replay" else float(rain or 0.0))
     )
-    res = router.route(origin_pt, dest_pt, a, street, hour=eta_hour, rain_mm_h=rain_avg)
+    live_t = live_traffic.live_edge_times(hour=eta_hour, rain_mm_h=rain_avg)
+    res = router.route(
+        origin_pt, dest_pt, a, street, hour=eta_hour, rain_mm_h=rain_avg, max_options=q.max_routes,
+        live_times=live_t,
+    )
     if res["usual"] is None and not res["options"]:
         raise HTTPException(404, "no drivable route between these two points")
     if res["usual"] is not None and res["usual"]["km"] < 0.05:
@@ -471,6 +609,7 @@ def assess(q: Query):
             "fallback": r.get("fallback", False),
             "extended_detour": r.get("extended_detour", False),
             "unsafe": bool(r.get("unsafe", False)),
+            "edges": [[int(e[0]), int(e[1]), int(e[2])] for e in r.get("edges", [])],
         }
 
     # Spread drivers over safe options using realistic per-edge baseline times (Wardrop equilibrium, no double-counting)
@@ -487,12 +626,24 @@ def assess(q: Query):
                 rain_mm_h=res["rain_mm_h"],
                 is_slow=(e in slow_e),
                 is_heavy=(e in blocked_e),
+                live_s=live_t.get(e),
             )
             for e in all_edges
         }
-        shares, minutes, all_first = traffic.split(router.g, [o["edges"] for o in res["options"]], demand, edge_t0=edge_t0)
+        congestion_scale = {"light": 0.5, "typical": 1.0, "heavy": 1.5}[q.traffic_level]
+        shares, minutes, all_first = traffic.split(
+            router.g, [o["edges"] for o in res["options"]], demand,
+            edge_t0=edge_t0, congestion_scale=congestion_scale,
+            max_route_share=q.max_route_share,
+        )
+        vehicle_counts = traffic.allocate_vehicles(demand, shares)
+        congestion_ratios = traffic.route_vc(
+            router.g, [o["edges"] for o in res["options"]], vehicle_counts
+        )
         options = []
-        for i, (o, sh, m) in enumerate(zip(res["options"], shares, minutes)):
+        for i, (o, m, vehicles, vc) in enumerate(
+            zip(res["options"], minutes, vehicle_counts, congestion_ratios)
+        ):
             rj = route_json(o)
             m_val = round(float(m), 1)
             # The card shows min_split, so keep min on the same number: min, min_low and min_high
@@ -500,16 +651,29 @@ def assess(q: Query):
             rj["min"] = round(m_val)
             rj["min_low"] = round(m_val * travel_time.RANGE_LOW)
             rj["min_high"] = max(round(m_val * travel_time.RANGE_HIGH), rj["min_low"] + 1)
-            options.append(rj | {"label": "ABC"[i], "share": round(float(sh), 3), "min_split": m_val})
-        used = [o for o in options if o["share"] >= 0.03]
+            options.append(rj | {
+                "label": "ABC"[i],
+                "share": round(vehicles / demand, 4) if demand else 0.0,
+                "vehicles_per_hour": int(vehicles),
+                "traffic_vc": round(float(vc), 3),
+                "congestion_index": round(float(vc) * congestion_scale, 3),
+                "traffic_status": traffic.congestion_status(float(vc) * congestion_scale),
+                "min_split": m_val,
+            })
+        used = [o for o in options if o["vehicles_per_hour"] > 0]
+        used_for_eta = used or options[:1]
         split = {"demand": demand, "min_all_first": round(float(all_first), 1),
-                 "min_split": round(max(o["min_split"] for o in used), 1), "routes_used": len(used)}
+                 "min_split": round(max(o["min_split"] for o in used_for_eta), 1), "routes_used": len(used),
+                 "traffic_period": q.traffic_period, "hour": eta_hour,
+                 "traffic_level": q.traffic_level, "max_routes": q.max_routes,
+                 "max_route_share": q.max_route_share}
 
     unsafe_options = [
         route_json(route)
         | {
             "label": f"unsafe-{index + 1}",
             "share": 0.0,
+            "vehicles_per_hour": 0,
             "min_split": round(float(route["min"]), 1),
         }
         for index, route in enumerate(res.get("unsafe_options", []))
@@ -575,7 +739,7 @@ def ml_live():
               "high_false_alarm": m["high_false_alarm"]}
              for m in meta["test_metrics"] if str(m.get("rain_source", "")).startswith("forecast")]
     return {"model": "Live LightGBM: forecast rain, season, ward terrain and ward flood history",
-            "fetched_at": time.strftime("%H:%M", time.localtime(fetched)),
+            "fetched_at": fetched_label(fetched),
             "gaps_filled": _live.get("gaps_filled", 0),
             "levels": meta["risk_levels"], "skill": skill, "days": days}
 
@@ -673,15 +837,192 @@ def ml_replay(date: str = DEFAULT_REPLAY_DAY):
     }
 
 
+# ---------------- live GPS traffic & step-by-step dynamic rerouting ----------------
+
+
+class TelemetryPing(BaseModel):
+    session_id: str = Field(..., min_length=4, max_length=64)
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
+    speed_mps: Optional[float] = Field(None, ge=0.0, le=50.0)
+    heading_deg: Optional[float] = Field(None, ge=0.0, le=360.0)
+    accuracy_m: Optional[float] = Field(None, ge=0.0, le=500.0)
+    ts: Optional[float] = None
+
+
+class SimRequest(BaseModel):
+    action: Literal["start", "stop", "inject_preset", "inject_route", "clear"]
+    n_vehicles: int = Field(80, ge=10, le=250)
+    preset: Optional[str] = None
+    edges: Optional[list[list[int]]] = None
+    speed_kmh: float = Field(5.5, ge=2.0, le=40.0)
+    label: str = "Live Jam Ahead"
+
+
+class NavStepRequest(BaseModel):
+    session_id: str = Field(..., min_length=4, max_length=64)
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
+    speed_mps: Optional[float] = Field(None, ge=0.0, le=50.0)
+    heading_deg: Optional[float] = Field(None, ge=0.0, le=360.0)
+    accuracy_m: Optional[float] = Field(None, ge=0.0, le=500.0)
+    dest_coords: Tuple[float, float]
+    active_route_edges: list[list[int]] = Field(default_factory=list)
+    mode: Literal["scenario", "live", "replay"] = "live"
+    risk_source: Literal["physics", "ml"] = "ml"
+    ml_day: int = Field(0, ge=0, le=3)
+    ml_date: str = DEFAULT_REPLAY_DAY
+    rain_today: float = Field(0.0, ge=0.0, le=150.0)
+    blockage: float = Field(0.2, ge=0.0, le=0.95)
+    last_reroute_ts: float = 0.0
+    source: Literal["real", "sim"] = "real"
+
+
+@app.post("/api/telemetry/ping")
+def telemetry_ping(p: TelemetryPing):
+    """Ingest one anonymous GPS probe ping into the live traffic engine."""
+    if not _in_bbox(p.lat, p.lon):
+        return {"matched": False, "edge": None, "reason": "outside_bengaluru"}
+    return live_traffic.ingest_ping(
+        session_id=p.session_id,
+        lat=p.lat,
+        lon=p.lon,
+        speed_mps=p.speed_mps,
+        heading_deg=p.heading_deg,
+        accuracy_m=p.accuracy_m,
+        ts=p.ts,
+        source="real",
+    )
+
+
+@app.get("/api/traffic/live")
+def traffic_live():
+    """Live congested road segments + vehicle telemetry counts + simulator status."""
+    snap = live_traffic.snapshot_for_map()
+    snap["simulator"] = traffic_sim.status()
+    snap["show_simulate_drive"] = SHOW_SIMULATE_DRIVE
+    return snap
+
+
+# On a hosted server anyone could otherwise start the simulator or fake a jam in the middle of a demo.
+# Set WL_DEMO_KEY there; requests must then carry it in X-Demo-Key (the app sends the key typed in
+# Settings). Unset (a laptop on the presenter's own hotspot), the controls stay open.
+DEMO_KEY = os.environ.get("WL_DEMO_KEY", "").strip()
+
+
+@app.post("/api/traffic/sim")
+def traffic_sim_control(req: SimRequest, x_demo_key: Optional[str] = Header(None)):
+    """Control the optional off-by-default Bengaluru fleet & jam simulator (for demos/testing)."""
+    if DEMO_KEY and (x_demo_key or "").strip() != DEMO_KEY:
+        raise HTTPException(403, "Demo controls are locked on this server: enter the demo key in Settings")
+    if req.action == "start":
+        return traffic_sim.start(n_vehicles=req.n_vehicles)
+    if req.action == "stop":
+        return traffic_sim.stop()
+    if req.action == "clear":
+        return traffic_sim.clear_jams()
+    if req.action == "inject_preset":
+        if not req.preset:
+            raise HTTPException(400, "preset is required")
+        try:
+            return traffic_sim.inject_preset_jam(req.preset)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    if req.action == "inject_route":
+        if not req.edges:
+            raise HTTPException(400, "edges list is required")
+        return traffic_sim.inject_route_jam(
+            [tuple(e) for e in req.edges], speed_kmh=req.speed_kmh, label=req.label
+        )
+    raise HTTPException(400, "unknown action")
+
+
+@app.post("/api/navigation/step")
+def navigation_step(req: NavStepRequest):
+    """Step-by-step rolling-horizon rerouter for active GO navigation.
+    Feeds the driver's own GPS ping into live traffic, re-evaluates remaining live ETA,
+    and searches branch-ahead alternative routes (>= 150m ahead) with Switch/Keep hysteresis."""
+    if not _in_bbox(req.lat, req.lon) or not _in_bbox(req.dest_coords[0], req.dest_coords[1]):
+        raise HTTPException(400, "coordinates are outside Bengaluru coverage area")
+
+    # 1. Close the loop: active navigator contributes its own GPS probe to live traffic
+    probe = live_traffic.ingest_ping(
+        session_id=req.session_id,
+        lat=req.lat,
+        lon=req.lon,
+        speed_mps=req.speed_mps,
+        heading_deg=req.heading_deg,
+        accuracy_m=req.accuracy_m,
+        source=req.source,
+    )
+
+    # 2. Resolve current flood state (lightweight reuse of existing assessment logic)
+    blockage = {"default": req.blockage}
+    if req.mode == "replay":
+        rain = 0.0
+    elif req.mode == "live":
+        try:
+            fc, _ = live_forecast()
+            rain = {hid: float(d[0][0]) for hid, d in fc.items()}
+        except Exception:
+            rain = 0.0
+    else:
+        rain = req.rain_today
+    a = model.assess(rain, blockage)
+    street = None
+    if req.mode == "replay" or (req.mode == "live" and req.risk_source == "ml"):
+        try:
+            q_stub = Query(
+                mode=req.mode, risk_source=req.risk_source, ml_day=req.ml_day, ml_date=req.ml_date
+            )
+            by_day, day, _, _ = ml_day_levels(q_stub)
+            today = by_day[day]
+            a = a.copy()
+            hw = hotspot_wards()
+            a["status"] = [
+                ML_STATUS[today[hw[h]][0]] if (h in hw and hw[h] in today) else str(s)
+                for h, s in zip(a.id, a.status)
+            ]
+            sr = street_risk()
+            b, s, _ = sr.for_levels({w: lv for w, (lv, _) in today.items()})
+            street = {"blocked": b, "slow": s, "edge_ward": sr.edge_ward}
+        except Exception:
+            street = None
+
+    eta_hour = 18 if (req.mode == "replay" or (req.mode == "live" and req.ml_day > 0)) else travel_time.now_hour()
+    rain_avg = (
+        float(np.mean(list(rain.values()))) if isinstance(rain, dict) and rain
+        else (25.0 if req.mode == "replay" else float(rain or 0.0))
+    )
+    live_t = live_traffic.live_edge_times(hour=eta_hour, rain_mm_h=rain_avg)
+
+    step = router.navigation_step(
+        pos=(req.lat, req.lon),
+        dest=req.dest_coords,
+        active_edges=req.active_route_edges,
+        assessed=a,
+        street=street,
+        hour=eta_hour,
+        rain_mm_h=rain_avg,
+        live_times=live_t,
+        last_reroute_ts=req.last_reroute_ts,
+    )
+    step["probe"] = probe
+    return step
+
+
 @app.get("/")
 def index():
-    return FileResponse(WEB / "index.html")
+    idx = UNIFIED_WEB / "index.html"
+    if idx.exists():
+        return FileResponse(idx)
+    return JSONResponse(
+        {"service": "waterlogging-engine", "message": "Web UI not built yet. Run: cd mobile && npm run export:web"}
+    )
 
 
-if LEGACY_WEB.exists():
-    app.mount("/legacy", StaticFiles(directory=LEGACY_WEB, html=True), name="legacy")
-
-app.mount("/", StaticFiles(directory=WEB), name="web")
+if UNIFIED_WEB.exists():
+    app.mount("/", StaticFiles(directory=UNIFIED_WEB), name="web")
 
 def _lan_ip() -> str:
     try:
@@ -694,6 +1035,9 @@ def _lan_ip() -> str:
 
 def warmup():
     """Pre-load ML models, tables, and Stage 1 street risk at boot so the first mobile request is fast."""
+    global _WARMED_UP
+    if _WARMED_UP:
+        return
     t0 = time.time()
     for name, fn in [
         ("live_model", live_model),
@@ -705,14 +1049,14 @@ def warmup():
             fn()
         except Exception as e:
             print(f"[warmup] skipped {name}: {e}", flush=True)
+    _WARMED_UP = True
     print(f"[warmup] ready in {time.time() - t0:.1f}s", flush=True)
 
 
 if __name__ == "__main__":
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8000"))
-    warmup()
     lan = _lan_ip()
-    print(f"\n  Desktop dashboard : http://localhost:{port}", flush=True)
+    print(f"\n  Web dashboard     : http://localhost:{port}", flush=True)
     print(f"  Mobile (Expo Go)  : http://{lan}:{port}\n", flush=True)
     uvicorn.run(app, host=host, port=port)

@@ -2,6 +2,8 @@ export type RiskStatus = "red" | "amber" | "green";
 export type RiskLevel = "high" | "medium" | "low";
 export type AssessMode = "scenario" | "live" | "replay";
 export type RiskSource = "physics" | "ml";
+export type TrafficPeriod = "current" | "off_peak" | "morning_peak" | "evening_peak";
+export type TrafficLevel = "light" | "typical" | "heavy";
 
 export interface Place {
   name: string;
@@ -58,6 +60,10 @@ export interface AssessQuery {
   ml_day?: number;
   ml_date?: string | null;
   demand?: number;
+  traffic_period?: TrafficPeriod;
+  traffic_level?: TrafficLevel;
+  max_routes?: number;
+  max_route_share?: number;
   rain_today?: number;
   rain_later?: number;
   later_day?: number;
@@ -84,11 +90,16 @@ export interface RoutePath {
   fallback?: boolean;
   extended_detour?: boolean;
   unsafe?: boolean;
+  edges?: [number, number, number][];
 }
 
 export interface RouteOption extends RoutePath {
   label: string;
   share: number;
+  vehicles_per_hour: number;
+  traffic_vc?: number;
+  congestion_index?: number;
+  traffic_status?: RiskStatus;
   min_split: number;
 }
 
@@ -97,6 +108,11 @@ export interface RouteSplit {
   min_all_first: number;
   min_split: number;
   routes_used: number;
+  traffic_period?: TrafficPeriod;
+  hour?: number;
+  traffic_level?: TrafficLevel;
+  max_routes?: number;
+  max_route_share?: number;
 }
 
 export interface HotspotAssessment {
@@ -213,4 +229,84 @@ export interface MlReplayResponse {
     city_street_day_auc_combined: number;
   };
   wards: WardRisk[];
+}
+
+export interface LiveTrafficSegment {
+  edge: [number, number, number];
+  latlon: [number, number][];
+  ratio: number;
+  band: "green" | "amber" | "red" | "standstill";
+  speed_kmh: number;
+  n_veh: number;
+  source: "real" | "sim" | "spillover";
+}
+
+export interface LiveTrafficResponse {
+  updated_at: number;
+  active_vehicles: number;
+  real_vehicles: number;
+  sim_vehicles: number;
+  congested_edges: number;
+  segments: LiveTrafficSegment[];
+  show_simulate_drive?: boolean;
+  simulator?: {
+    running: boolean;
+    n_vehicles: number;
+    active_jams: { key: string; label: string; edges: number; speed_kmh: number }[];
+    presets: Record<string, string>;
+  };
+}
+
+export interface DynamicAlternative {
+  id: string;
+  label: string;
+  edges: [number, number, number][];
+  latlon: [number, number][];
+  branch_point: [number, number];
+  remaining_min: number;
+  delta_min: number;
+  remaining_km: number;
+  avoids_flood?: boolean;
+  reason: string;
+}
+
+export interface NavStepRequest {
+  session_id: string;
+  lat: number;
+  lon: number;
+  speed_mps?: number;
+  heading_deg?: number;
+  accuracy_m?: number;
+  dest_coords: [number, number];
+  active_route_edges: [number, number, number][];
+  mode: AssessMode;
+  risk_source?: RiskSource;
+  ml_day?: number;
+  ml_date?: string;
+  rain_today?: number;
+  blockage?: number;
+  last_reroute_ts?: number;
+  source?: "real" | "sim";
+}
+
+export interface NavStepResponse {
+  status: "on_route" | "reroute_suggested" | "rerouted_off_route" | "no_route";
+  on_route: boolean;
+  snap_m?: number | null;
+  curr_edge_idx?: number;
+  remaining_min?: number;
+  remaining_km?: number;
+  jam_ahead_min?: number;
+  flood_ahead?: boolean;
+  active_route?: {
+    edges: [number, number, number][];
+    latlon: [number, number][];
+  };
+  active_live_segments?: {
+    latlon: [number, number][];
+    ratio: number;
+    band: "amber" | "red" | "standstill";
+  }[];
+  alternatives: DynamicAlternative[];
+  recommended_switch: DynamicAlternative | null;
 }

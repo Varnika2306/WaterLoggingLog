@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import ErrorBoundary from "./src/components/ErrorBoundary";
 
 import {
   DEFAULT_BASE_URL,
@@ -13,6 +14,7 @@ import {
   fetchMlReplay,
   fetchReverseGeocode,
   postAssess,
+  setDemoKey,
 } from "./src/api";
 import { DARK_THEME, LIGHT_THEME } from "./src/theme";
 import {
@@ -23,6 +25,8 @@ import {
   MlLiveResponse,
   MlReplayResponse,
   SelectedPlace,
+  TrafficLevel,
+  TrafficPeriod,
 } from "./src/types";
 import RouteScreen from "./src/screens/RouteScreen";
 import AlertsScreen from "./src/screens/AlertsScreen";
@@ -31,6 +35,7 @@ import SettingsScreen from "./src/screens/SettingsScreen";
 const STORAGE_URL = "wl_base_url";
 const STORAGE_DARK = "wl_dark_mode";
 const STORAGE_RECENT = "wl_recent_places";
+const STORAGE_DEMO_KEY = "wl_demo_key";
 
 function MainApp() {
   const systemScheme = useColorScheme();
@@ -38,6 +43,7 @@ function MainApp() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [baseUrl, setBaseUrl] = useState(DEFAULT_BASE_URL);
+  const [demoKey, setDemoKeyState] = useState("");
   const [darkMode, setDarkMode] = useState(systemScheme === "dark"); // Follow system appearance by default
   const [showZones, setShowZones] = useState(true);
   const [showStreetSpots, setShowStreetSpots] = useState(true);
@@ -45,7 +51,11 @@ function MainApp() {
   const [mode, setMode] = useState<AssessMode>("replay");
   const [mlDay, setMlDay] = useState(0);
   const [rainToday, setRainToday] = useState(30);
-  const [demand, setDemand] = useState(2500);
+  const [demand, setDemand] = useState(1200);
+  const [trafficPeriod, setTrafficPeriod] = useState<TrafficPeriod>("current");
+  const [trafficLevel, setTrafficLevel] = useState<TrafficLevel>("typical");
+  const [maxRoutes, setMaxRoutes] = useState(3);
+  const [maxRouteShare, setMaxRouteShare] = useState(0.8);
 
   const [originPlace, setOriginPlace] = useState<SelectedPlace>({
     name: "Koramangala (Forum)",
@@ -98,6 +108,11 @@ function MainApp() {
         if (savedDark !== null) setDarkMode(savedDark === "1");
         const savedRecent = await AsyncStorage.getItem(STORAGE_RECENT);
         if (savedRecent) setRecentPlaces(JSON.parse(savedRecent));
+        const savedKey = await AsyncStorage.getItem(STORAGE_DEMO_KEY);
+        if (savedKey) {
+          setDemoKeyState(savedKey);
+          setDemoKey(savedKey);
+        }
       } catch {
         // ignore storage errors
       }
@@ -107,6 +122,12 @@ function MainApp() {
   const handleSaveBaseUrl = useCallback((url: string) => {
     setBaseUrl(url);
     AsyncStorage.setItem(STORAGE_URL, url).catch(() => {});
+  }, []);
+
+  const handleSaveDemoKey = useCallback((key: string) => {
+    setDemoKeyState(key);
+    setDemoKey(key);
+    AsyncStorage.setItem(STORAGE_DEMO_KEY, key).catch(() => {});
   }, []);
 
   const handleToggleDarkMode = useCallback((v: boolean) => {
@@ -191,6 +212,10 @@ function MainApp() {
         ml_date: mode === "replay" ? "2025-05-19" : null,
         rain_today: rainToday,
         demand,
+        traffic_period: trafficPeriod,
+        traffic_level: trafficLevel,
+        max_routes: maxRoutes,
+        max_route_share: maxRouteShare,
         ...(mode === "scenario"
           ? { blockage, culvert, culvert_blockage: culvertBlockage }
           : {}),
@@ -214,7 +239,10 @@ function MainApp() {
     } finally {
       if (requestId === assessRequestId.current) setLoading(false);
     }
-  }, [baseUrl, mode, mlDay, rainToday, demand, originPlace, destPlace, blockage, culvert, culvertBlockage]);
+  }, [
+    baseUrl, mode, mlDay, rainToday, demand, trafficPeriod, trafficLevel, maxRoutes, maxRouteShare,
+    originPlace, destPlace, blockage, culvert, culvertBlockage,
+  ]);
 
   const handleNavigationLocation = useCallback(
     (location: { latitude: number; longitude: number }) => {
@@ -259,6 +287,14 @@ function MainApp() {
         onChangeRainToday={setRainToday}
         demand={demand}
         onChangeDemand={setDemand}
+        trafficPeriod={trafficPeriod}
+        onChangeTrafficPeriod={setTrafficPeriod}
+        trafficLevel={trafficLevel}
+        onChangeTrafficLevel={setTrafficLevel}
+        maxRoutes={maxRoutes}
+        onChangeMaxRoutes={setMaxRoutes}
+        maxRouteShare={maxRouteShare}
+        onChangeMaxRouteShare={setMaxRouteShare}
         originPlace={originPlace}
         destPlace={destPlace}
         gpsCoords={gpsCoords}
@@ -347,6 +383,8 @@ function MainApp() {
               theme={theme}
               baseUrl={baseUrl}
               onSaveBaseUrl={handleSaveBaseUrl}
+              demoKey={demoKey}
+              onSaveDemoKey={handleSaveDemoKey}
               darkMode={darkMode}
               onToggleDarkMode={handleToggleDarkMode}
               showZones={showZones}
@@ -363,9 +401,11 @@ function MainApp() {
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <MainApp />
-    </SafeAreaProvider>
+    <ErrorBoundary>
+      <SafeAreaProvider>
+        <MainApp />
+      </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }
 

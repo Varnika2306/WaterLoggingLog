@@ -1,3 +1,13 @@
+---
+title: Bengaluru Waterlogging Early-Warning
+emoji: 🌧️
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Waterlogging Risk Modeling & Prototype Routing for Bengaluru
 
 EL Phase-I/II, SDG 9, RVCE. This repo holds a **retrospective two-stage flood-risk modeling pipeline** trained on real OpenCity BBMP/KSRSAC records (Stage 1 GraphSAGE terrain-susceptibility map + Stage 2 LightGBM ward-day complaint model in `combined_models/`), alongside a **prototype hydraulic drain-graph dashboard with flood-aware routing** (`server.py`, `web/`).
@@ -30,7 +40,8 @@ Stage 1 alone at `0.678` and Stage 2 alone at `0.616`).
 
 `server.py` starts the **web dashboard** at http://localhost:8000. It's a FastAPI JSON API (`/api/meta`,
 `/api/assess`, `/api/drains`, plus `/api/ml_replay` serving the validated 19 May 2025 ML ward replay)
-with a Leaflet frontend in `web/`. Note that `/api/assess` uses the hydraulic `DrainModel` prototype
+with the Expo web build from `mobile/` when exported, otherwise the legacy Leaflet frontend in `web/`.
+Note that `/api/assess` uses the hydraulic `DrainModel` prototype
 (placeholder capacities), while `/api/ml_replay` and `combined_models/` hold the trained ML models.
 
 `run_backtest.py` scores the methods on 2022–2025 hotspot-days against 24 news-documented flood days
@@ -54,9 +65,11 @@ these indicate proximity, not verified culvert or hydraulic connections.
 | `pipeline/drain_graph.py` | Directed drainage graph: DEM drainage lines merged into segments, each tagged with OSM drain overlap, lake, and the arterial roads that cross it (culverts). Nodes come from the DEM network, not the hotspot CSV. |
 | `pipeline/combined_graph.py` | Namespaced road and drainage nodes, typed edges, proximity connectors and sampled DEM features; exports pickle and CSVs for ML preprocessing. |
 | `pipeline/risk.py` | Rational-method runoff vs capacity per segment, giving a per-hotspot rain threshold, the bottleneck segment (min-cut on the flow tree), what-if blocking, and a "clear these first" ranking. Field log rows override the placeholder capacity. |
-| `pipeline/routing.py` | Red and amber hotspot/street-risk segments are excluded from safe routes. It returns up to three dry alternatives, expanding beyond normal detour limits when needed. If no dry path exists, it can return up to three alternatives explicitly marked unsafe; the app shows a prominent warning and labels each fallback as unsafe. Search and routing stay within the configured Bengaluru coverage area. GO navigation refreshes from GPS after 150 m of movement. |
+| `pipeline/routing.py` | Red and amber hotspot/street-risk segments are excluded from safe routes. It returns up to the user-selected number (1–3) of dry alternatives, expanding beyond normal detour limits when needed. If no dry path exists, it can return alternatives explicitly marked unsafe; the app shows a prominent warning and labels each fallback as unsafe. Search and routing stay within the configured Bengaluru coverage area. GO navigation refreshes from GPS after 150 m of movement. |
 | `pipeline/rain.py` | Open-Meteo hourly forecast per hotspot: peak for each of the next four 24 h windows |
 | `app.py` | Streamlit dashboard. **Red alert / amber / green** for the next 24 h, plus **watch** when the forecast 1–3 days out reaches a hotspot's threshold (dashed orange ring, outlook column). Also: rain sliders (today and later) or live forecast, blockage slider, culvert picker, route picker, map, threshold and priority tables. |
+
+**Traffic simulation controls.** In the web/mobile route view, set trip demand (vehicles/hour), Bengaluru traffic period, congestion level, up to three distinct dry routes, and a maximum demand share per route (default 80%). A 100% cap disables forced balancing; with only one safe route, all demand necessarily uses it. Flood-risk roads remain excluded from safe suggestions. Routes show exact integer vehicles/hour and route-level colors: green (flowing), amber (busy), red (congested), based on estimated v/c and the selected congestion severity. Counts are aggregate planning estimates, not live traffic measurements or individual vehicle tracking.
 
 **Placeholder capacities.** Until field data arrives, a segment draining 1 km² is assumed to cope with
 50 mm/h, and capacity scales with A^0.85 (`I_REF`, `EXPONENT` in `risk.py`). This gives thresholds of

@@ -85,6 +85,44 @@ def make_route_router(coords, edges, red=(), amber=()):
 
 
 def test_safe_alternatives_avoid_amber_segments():
+    """An amber segment in the middle of the trip is closed for every offered route."""
+    coords = {
+        0: (77.49, 12.90),
+        1: (77.50, 12.90),
+        2: (77.51, 12.90),
+        3: (77.51, 12.91),
+        4: (77.52, 12.90),
+        6: (77.53, 12.90),
+    }
+    edges = [
+        (0, 1, 0, 1000.0, 60.0),
+        (1, 2, 0, 1000.0, 60.0),
+        (2, 4, 0, 1000.0, 60.0),
+        (1, 3, 0, 1500.0, 100.0),
+        (3, 4, 0, 1500.0, 100.0),
+        (4, 6, 0, 1000.0, 60.0),
+    ]
+    r = make_route_router(coords, edges, amber={(2, 4, 0)})
+
+    result = r.route((12.90, 77.49), (12.90, 77.53), assessed=None)
+
+    assert result["options"]
+    assert all((2, 4, 0) not in option["edges"] for option in result["options"])
+
+
+def test_the_street_a_trip_ends_on_is_slowed_not_closed():
+    """A destination next to a flagged spot must still get a safe route: its own street is unavoidable."""
+    coords = {1: (77.50, 12.90), 2: (77.51, 12.90), 4: (77.52, 12.90)}
+    edges = [(1, 2, 0, 1000.0, 60.0), (2, 4, 0, 1000.0, 60.0)]
+    r = make_route_router(coords, edges, amber={(2, 4, 0)})
+
+    result = r.route((12.90, 77.50), (12.90, 77.52), assessed=None)
+
+    assert result["options"], "the only way in is the flagged end street: offer it, not 'no safe route'"
+    assert (2, 4, 0) in result["slow_edges"], "it stays flagged as risky"
+
+
+def test_route_count_setting_limits_safe_alternatives():
     coords = {
         1: (77.50, 12.90),
         2: (77.51, 12.90),
@@ -97,12 +135,25 @@ def test_safe_alternatives_avoid_amber_segments():
         (1, 3, 0, 1500.0, 100.0),
         (3, 4, 0, 1500.0, 100.0),
     ]
-    r = make_route_router(coords, edges, amber={(2, 4, 0)})
-
-    result = r.route((12.90, 77.50), (12.90, 77.52), assessed=None)
-
+    r = make_route_router(coords, edges)
+    result = r.route((12.90, 77.50), (12.90, 77.52), assessed=None, max_options=1)
     assert result["options"]
-    assert all((2, 4, 0) not in option["edges"] for option in result["options"])
+    assert len(result["options"]) == 1
+
+
+def test_time_of_day_changes_route_ranking():
+    g = nx.MultiDiGraph()
+    for node in range(1, 5):
+        g.add_node(node, x=77.50 + node * 0.001, y=12.90)
+    g.add_edge(1, 2, 0, highway="primary", length=500.0, travel_time=45.0)
+    g.add_edge(2, 4, 0, highway="primary", length=500.0, travel_time=45.0)
+    g.add_edge(1, 3, 0, highway="motorway", length=500.0, travel_time=55.0)
+    g.add_edge(3, 4, 0, highway="motorway", length=500.0, travel_time=55.0)
+    r = object.__new__(Router)
+    r.g = g
+
+    assert r._path(1, 4, hour=0) == [1, 2, 4]
+    assert r._path(1, 4, hour=18) == [1, 3, 4]
 
 
 def test_offers_safe_extended_detour_when_practical_cap_excludes_it():
@@ -133,24 +184,29 @@ def test_offers_safe_extended_detour_when_practical_cap_excludes_it():
 
 
 def test_returns_marked_unsafe_routes_when_every_path_crosses_a_risk_zone():
+    """Every middle segment is red (start and end streets are clear): only unsafe routes remain."""
     coords = {
+        0: (77.49, 12.90),
         1: (77.50, 12.90),
         2: (77.51, 12.90),
         3: (77.52, 12.90),
         4: (77.53, 12.90),
         5: (77.50, 12.91),
+        6: (77.54, 12.90),
     }
     edges = [
+        (0, 1, 0, 1000.0, 60.0),
         (1, 2, 0, 1000.0, 60.0),
         (2, 3, 0, 1000.0, 60.0),
         (3, 4, 0, 1000.0, 60.0),
         (1, 5, 0, 4000.0, 600.0),
         (5, 4, 0, 4000.0, 600.0),
+        (4, 6, 0, 1000.0, 60.0),
     ]
     blocked = {(1, 2, 0), (2, 3, 0), (3, 4, 0), (1, 5, 0), (5, 4, 0)}
     r = make_route_router(coords, edges, red=blocked)
 
-    result = r.route((12.90, 77.50), (12.90, 77.53), assessed=None)
+    result = r.route((12.90, 77.49), (12.90, 77.54), assessed=None)
 
     assert result["usual"] is not None
     assert result["safe"] is None

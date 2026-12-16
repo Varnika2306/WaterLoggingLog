@@ -4,7 +4,7 @@ Use --all-pairs --weather 0 30 50 100 300 for every ordered built-in place pair 
 Start the server first (python server.py). Uses only the Python standard library.
 It sends normal, odd and hostile requests to /api/assess and the helper endpoints and prints one line
 per check: PASS, WARN (works, but looks wrong) or FAIL (crash, 5xx, bad number, missing field).
-Results are also saved to stress_results.json. Send that file or the printed summary back.
+Results are also saved to tests/output/stress_results.json. Send that file or the printed summary back.
 """
 import argparse
 import json
@@ -376,7 +376,9 @@ def part6_hours():
 def finish():
     counts = {k: sum(r["level"] == k for r in RESULTS) for k in ("PASS", "WARN", "FAIL")}
     print(f"\nSUMMARY  PASS {counts['PASS']}  WARN {counts['WARN']}  FAIL {counts['FAIL']}")
-    with open("stress_results.json", "w", encoding="utf-8") as f:
+    out = Path(__file__).resolve().parent / "output" / "stress_results.json"
+    out.parent.mkdir(exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
         json.dump({
             "url": ARGS.url,
             "counts": counts,
@@ -385,7 +387,7 @@ def finish():
             "results": RESULTS,
         }, f, indent=1)
     print(f"safe-route metrics: extended detours {len(EXTENDED_DETOUR_CASES)}, no dry path {len(NO_DRY_ROUTE_CASES)}")
-    print("saved stress_results.json")
+    print(f"saved {out}")
     sys.exit(1 if counts["FAIL"] else 0)
 
 
