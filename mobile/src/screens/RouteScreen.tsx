@@ -36,7 +36,6 @@ import {
   fetchReverseGeocode,
   haversineKm,
   postNavigationStep,
-  sendTelemetryPing,
 } from "../api";
 import {
   AssessMode,
@@ -580,27 +579,6 @@ export default function RouteScreen(props: Props) {
     setNavStep((prev) => (prev ? { ...prev, recommended_switch: null } : prev));
   };
 
-  // Report this phone's GPS as an anonymous traffic probe while navigating (at most one every 5 s).
-  const lastPingAtRef = useRef(0);
-  const reportProbe = useCallback(
-    (p: { latitude: number; longitude: number; heading: number; speedMps?: number }) => {
-      const now = Date.now();
-      if (now - lastPingAtRef.current < 5000) return;
-      lastPingAtRef.current = now;
-      void sendTelemetryPing(props.baseUrl, {
-        session_id: navSessionIdRef.current,
-        lat: p.latitude,
-        lon: p.longitude,
-        speed_mps: p.speedMps,
-        heading_deg: p.heading,
-        ts: now / 1000,
-      }).catch(() => {
-        // A dropped probe costs one data point; it must never disturb navigation.
-      });
-    },
-    [props.baseUrl],
-  );
-
   // Start / stop real-time GPS tracking when GO navigation is active
   useEffect(() => {
     if (!activeGo) {
@@ -662,7 +640,6 @@ export default function RouteScreen(props: Props) {
             if (trackingStarted || nearSource) {
               trackingStarted = true;
               setLivePos(next);
-              reportProbe(next);
               const previous = lastReroutePosition.current;
               if (!previous || haversineKm(previous.latitude, previous.longitude, next.latitude, next.longitude) >= 0.15) {
                 lastReroutePosition.current = {

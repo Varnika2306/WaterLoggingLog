@@ -171,25 +171,6 @@ export function fetchLiveTraffic(baseUrl: string): Promise<LiveTrafficResponse> 
   return requestJson<LiveTrafficResponse>(`${cleanUrl(baseUrl)}/api/traffic/live`, undefined, 10000);
 }
 
-export function sendTelemetryPing(
-  baseUrl: string,
-  payload: {
-    session_id: string;
-    lat: number;
-    lon: number;
-    speed_mps?: number;
-    heading_deg?: number;
-    accuracy_m?: number;
-    ts?: number;
-  },
-): Promise<any> {
-  // One anonymous GPS probe: the server snaps it to a road and fuses it into the live traffic map.
-  return requestJson<any>(`${cleanUrl(baseUrl)}/api/telemetry/ping`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  }, 8000);
-}
-
 export function controlTrafficSim(
   baseUrl: string,
   payload: {

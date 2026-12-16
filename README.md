@@ -72,11 +72,12 @@ these indicate proximity, not verified culvert or hydraulic connections.
 
 ## Live traffic and step-by-step rerouting
 
-While GO navigation is running, the app sends this phone's position to `POST /api/telemetry/ping`
-at most once every 5 s. The server snaps the probe to a road segment, keeps a 10-minute rolling
-window per segment, and only lets the live speed take over from the time-of-day prior once several
-distinct vehicles have reported the same segment, so one parked car cannot paint a road red. Every
-routing call then uses the fused live seconds instead of the static ones.
+While GO navigation is running, the app posts its position to `POST /api/navigation/step` every 4 s,
+and that call is also the traffic probe: the server snaps the position to a road segment, keeps a
+10-minute rolling window per segment, and only lets the live speed take over from the time-of-day
+prior once several distinct vehicles have reported the same segment, so one parked car cannot paint
+a road red. Every routing call then uses the fused live seconds instead of the static ones. A client
+that only wants to contribute probes without navigating can use `POST /api/telemetry/ping`.
 
 Mid-journey, `POST /api/navigation/step` takes the position, the destination and the route being
 driven, and returns the remaining time, the congested segments ahead, and up to two alternatives
